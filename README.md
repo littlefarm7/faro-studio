@@ -1,64 +1,75 @@
 # Faro Studio
 
-App local para canais "dark" do YouTube: caça vídeos que bombaram num nicho, guarda o molde de cada canal, produz o vídeo inteiro (roteiro, voz, edição, legenda, thumbnail, SEO), envia para o YouTube e mostra as métricas de todos os canais num painel.
+App para canais "dark" do YouTube. Ele caça vídeos que bombaram num nicho, guarda o molde de cada canal e produz o vídeo inteiro: roteiro, voz, edição, legenda, thumbnail e SEO. Depois envia para o YouTube e mostra as métricas de todos os canais num painel.
 
-Roda no seu computador e abre no navegador em `http://localhost:4545`.
+É um único programa em Rust, com a interface e o FFmpeg embutidos. Ao abrir, ele aparece numa janela do navegador em `http://localhost:4545`.
 
-## Instalar e abrir
+## Baixar
 
-Precisa do [Node.js](https://nodejs.org) 20 ou mais novo. O FFmpeg já vem junto (pacote `ffmpeg-static`).
+Os executáveis estão em [Releases](https://github.com/littlefarm7/faro-studio/releases/latest):
 
-```powershell
-git clone https://github.com/littlefarm7/faro-studio.git
-cd faro-studio
-npm install
-npm install-scripts approve ffmpeg-static
-npm start
-```
+| Sistema | Arquivo |
+|---|---|
+| Windows 10/11 | `faro-studio-windows-x64.exe` (portátil, sem instalar) |
+| Linux | `faro-studio-linux-x86_64.AppImage`, `.deb` ou `.tar.gz` |
+| macOS | `faro-studio-macos-arm64.dmg` (Apple Silicon) ou `faro-studio-macos-x64.dmg` (Intel) |
 
-Depois abra `http://localhost:4545`.
+No Windows, os dados ficam na pasta `faro-data`, ao lado do `.exe`. No Linux e no macOS, ficam na pasta de dados do usuário (`~/.local/share/faro-studio` ou `~/Library/Application Support/faro-studio`). A variável `FARO_DATA` troca esse local.
 
 ## Chaves (aba Configurações)
 
 | Para quê | Onde conseguir | Custo |
 |---|---|---|
-| Roteiro, SEO e "aprender estilo" | Chave da API Anthropic em console.anthropic.com | pago por uso (centavos por vídeo) |
+| Roteiro, SEO e "aprender estilo" | Chave da API Anthropic em console.anthropic.com | pago por uso |
 | Caçada de ideias | Google Cloud → ative **YouTube Data API v3** → Credenciais → Chave de API | grátis (cota diária) |
-| Upload e Painel | Google Cloud → ative também a **YouTube Analytics API** → Credenciais → ID do cliente OAuth do tipo **Aplicativo da Web**, com URI de redirecionamento `http://localhost:4545/oauth/callback` | grátis |
+| Upload e Painel | Google Cloud → ative também a **YouTube Analytics API** → ID do cliente OAuth do tipo **Aplicativo da Web**, com o URI `http://localhost:4545/oauth/callback` | grátis |
 | Fotos e vídeos de banco | pexels.com/api | grátis |
 | Voz | vozes neurais do Microsoft Edge | grátis, sem chave |
 
-Enquanto o app OAuth estiver em modo "Teste" no Google Cloud, adicione seu e-mail em **Usuários de teste**.
-
-Todas as chaves ficam só em `data/settings.json`, neste computador. O servidor só escuta em `127.0.0.1`.
+Enquanto o app OAuth estiver em modo "Teste" no Google Cloud, adicione seu e-mail em **Usuários de teste**. As chaves ficam só no seu computador, e o servidor só aceita conexões da própria máquina (`127.0.0.1`).
 
 ## Como funciona
 
-- **Ideias**: busca os vídeos mais vistos do nicho no período e ordena pelo **multiplicador**: views do vídeo divididas pela média de views por vídeo do próprio canal. 10x ou mais aparece em vermelho. Daí você pode salvar a ideia ou mandar direto para a produção.
-- **Moldes**: um por canal, com nicho, idioma, tom, público, formato (16:9 ou Shorts 9:16), duração, voz, velocidade, estilo de edição, cor da thumbnail, produto/CTA, música de fundo, canal de destino e upload automático.
-- **Estilos**: 12 prontos (Turbo, Documentário, Noir, Retrô VHS, Minimal, Cinema, Neon, Pastel, Mistério, Sépia, Clipes de vídeo, Shorts viral). Em **Aprender de um vídeo**, você envia um vídeo de referência; o app tira 6 quadros e o Claude converte o visual em parâmetros de edição (cor, granulado, vinheta, ritmo de corte, movimento, legenda), salvos como estilo novo.
-- **Produção**: escreva vários temas, um por linha, e cada um vira um vídeo na fila. Etapas: roteiro em cenas → narração por cena → visuais por cena (Pexels, ou degradê sem chave) → montagem com zoom/cortes/cor/legendas → música → thumbnail → título, descrição, tags e hashtags. Se algo falhar, **Tentar de novo** continua de onde parou.
-- **Upload**: revise título, descrição e tags, escolha o canal, a visibilidade e, se quiser, a data de agendamento. Depois é só clicar em Upload.
-- **Painel**: inscritos, views, horas assistidas, inscritos ganhos, receita estimada do AdSense e gráfico diário de cada canal, mais campos para lançar vendas e parcerias.
+- **Ideias**: busca os vídeos mais vistos do nicho no período e ordena pelo **multiplicador**, que é quantas vezes as views passaram da média do próprio canal.
+- **Moldes**: um por canal, com nicho, idioma, tom, formato (16:9 ou Shorts 9:16), duração, voz, estilo, cor da thumbnail, produto, música, canal de destino e upload automático.
+- **Estilos**: 12 prontos. Em **Aprender de um vídeo**, você envia uma referência e o Claude transforma o visual dela em parâmetros de edição.
+- **Produção**: um tema por linha, e cada linha vira um vídeo na fila. Se algo falhar, **Tentar de novo** continua de onde parou.
+- **Upload**: revise título, descrição e tags, escolha canal, visibilidade e agendamento.
+- **Painel**: inscritos, views, horas assistidas, AdSense e gráfico diário, mais vendas e parcerias que você mesmo lança.
+
+## Compilar
+
+Precisa do [Rust](https://rustup.rs) estável.
+
+```sh
+cargo build --release
+```
+
+Sem a pasta `vendor/`, o programa procura o FFmpeg no sistema: ao lado do executável, na variável `FARO_FFMPEG` ou no `PATH`. Para embutir o FFmpeg no binário, coloque `vendor/ffmpeg.exe` (Windows) ou `vendor/ffmpeg` (Linux/macOS) antes de compilar. Fontes também podem ir em `vendor/fonts/body.ttf` e `vendor/fonts/thumb.ttf`.
+
+`faro-studio --selftest` gera um vídeo curto de verdade (voz, edição, legendas e thumbnail) e confere se tudo funciona.
+
+O [GitHub Actions](.github/workflows/build.yml) compila nos três sistemas, roda o autoteste e empacota `.exe`, AppImage, `.deb`, `.tar.gz` e `.dmg`. Cada tag `v*` publica uma release com esses arquivos.
 
 ## Limites que vêm do YouTube
 
-- **Cota da API**: 10.000 unidades por dia por projeto. Uma busca custa 100 e um upload cerca de 1.600, então dá uns 6 uploads por dia. Dá para pedir aumento no Google Cloud.
-- **Thumbnail personalizada**: só funciona em canal verificado por telefone. Se não for aceita, o vídeo sobe mesmo assim e o aviso aparece.
+- **Cota da API**: 10.000 unidades por dia. Uma busca custa 100 e um upload cerca de 1.600.
+- **Thumbnail personalizada**: só funciona em canal verificado por telefone.
 - **Receita**: só aparece em canais monetizados.
-- **Uploads por API de projetos não auditados** podem ficar presos como privados até o projeto passar pela auditoria do YouTube.
-- **Monetização**: o YouTube pode recusar conteúdo repetitivo ou produzido em massa. O roteiro é escrito como original, mas revise antes de publicar.
+- **Projetos não auditados**: uploads por API podem ficar privados até passar pela auditoria do YouTube.
+- **Monetização**: o YouTube pode recusar conteúdo repetitivo ou produzido em massa. Revise antes de publicar.
 
 ## Estrutura
 
 ```
-src/server.js    rotas HTTP e OAuth
-src/youtube.js   caçada, upload, métricas
-src/ai.js        roteiro + SEO + aprender estilo (Claude)
-src/tts.js       narração (Edge TTS)
-src/media.js     Pexels, FFmpeg (cenas, legendas, concat, música, thumbnail)
-src/styles.js    estilos de edição paramétricos
-src/producer.js  fila de produção
-public/          interface
-data/            configurações, moldes, vídeos produzidos (fora do git)
+src/main.rs      inicia o servidor, abre a janela, --selftest
+src/server.rs    rotas HTTP e OAuth
+src/youtube.rs   caçada, upload resumível, métricas
+src/ai.rs        roteiro + SEO + aprender estilo (Claude, saída em JSON Schema)
+src/tts.rs       narração (protocolo do Edge)
+src/media.rs     FFmpeg, Pexels, cenas, legendas, música, thumbnail
+src/styles.rs    estilos de edição
+src/producer.rs  fila de produção
+src/store.rs     dados em JSON
+ui/              interface (embutida no binário)
 ```
