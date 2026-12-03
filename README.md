@@ -20,13 +20,18 @@ No Windows, os dados ficam na pasta `faro-data`, ao lado do `.exe`. No Linux e n
 
 | Para quê | Onde conseguir | Custo |
 |---|---|---|
-| Roteiro, SEO e "aprender estilo" | Chave da API Anthropic em console.anthropic.com | pago por uso |
+| Roteiro e SEO, opção grátis | [OpenCode](https://opencode.ai) instalado no computador, usando os modelos gratuitos dele | grátis |
+| Roteiro, SEO e "aprender estilo", opção paga | Chave da API Anthropic em console.anthropic.com | pago por uso |
 | Caçada de ideias | Google Cloud → ative **YouTube Data API v3** → Credenciais → Chave de API | grátis (cota diária) |
 | Upload e Painel | Google Cloud → ative também a **YouTube Analytics API** → ID do cliente OAuth do tipo **Aplicativo da Web**, com o URI `http://localhost:4545/oauth/callback` | grátis |
 | Fotos e vídeos de banco | pexels.com/api | grátis |
 | Voz | vozes neurais do Microsoft Edge | grátis, sem chave |
 
 Enquanto o app OAuth estiver em modo "Teste" no Google Cloud, adicione seu e-mail em **Usuários de teste**. As chaves ficam só no seu computador, e o servidor só aceita conexões da própria máquina (`127.0.0.1`).
+
+### Sobre o OpenCode
+
+Os modelos gratuitos do OpenCode Zen só podem ser usados pelo próprio OpenCode. Por isso o Faro Studio não chama a API deles. Ele roda o OpenCode instalado (`opencode run --format json`) numa pasta vazia, separada dos seus arquivos, e lê a resposta. Em **Ajustes → Cérebro do app**, escolha OpenCode e um modelo da lista; os grátis aparecem primeiro. Se o OpenCode não for encontrado sozinho, coloque o caminho dele em **Avançado**.
 
 ## Como funciona
 
