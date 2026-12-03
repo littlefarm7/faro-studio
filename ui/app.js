@@ -295,7 +295,8 @@ function swatch(s, cls = "swatch") {
   const filter = `contrast(${g.contrast ?? 1}) saturate(${g.gray ? 0 : g.saturation ?? 1}) brightness(${1 + (g.brightness ?? 0)})`;
   const tint = s.tint?.color || "#3a2a7a";
   const word = s.sub?.upper ? "LEGENDA" : "Legenda";
-  return `<span class="${cls}" style="background:linear-gradient(135deg, ${esc(tint)}, #14072b 75%);filter:${filter};color:${esc(s.sub?.color || "#fff")}">${word}</span>`;
+  const box = s.sub?.box ? ` style="background:${esc(s.sub.boxColor || "#000")};padding:2px 6px;-webkit-text-stroke:0"` : "";
+  return `<span class="${cls}" style="background:linear-gradient(135deg, ${esc(tint)}, #14072b 75%);filter:${filter};color:${esc(s.sub?.color || "#fff")}"><span${box}>${word}</span></span>`;
 }
 
 async function loadMolds() {

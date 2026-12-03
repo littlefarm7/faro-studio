@@ -57,7 +57,9 @@ p { margin: 0; }
 .brand-mark { width: 26px; height: 26px; background: var(--sun); border: var(--b) solid var(--text); box-shadow: 4px 4px 0 var(--hot); }
 .brand-name { font-family: var(--display); font-stretch: condensed; font-size: 26px; font-weight: 800; letter-spacing: -0.02em; }
 .brand-name b { color: var(--sun); font-weight: 800; }
-nav { display: flex; gap: 4px; flex: 1; overflow-x: auto; }
+nav { display: flex; gap: 4px; flex: 1; overflow-x: auto; scrollbar-width: none; }
+nav::-webkit-scrollbar { display: none; }
+#quit { margin-left: auto; }
 nav a {
   font-family: var(--display); font-size: 19px; font-weight: 700;
   color: var(--muted); text-decoration: none; padding: 6px 14px;
