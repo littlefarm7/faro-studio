@@ -253,7 +253,7 @@ async function openMold(m = {}) {
     const file = e.target.files[0];
     if (!file) return;
     $("#music-name").textContent = "Enviando…";
-    const r = await api("/api/assets", { method: "POST", body: file, headers: { "x-filename": file.name } });
+    const r = await api("/api/assets", { method: "POST", body: file, headers: { "x-filename": encodeURIComponent(file.name) } });
     music = r.path;
     $("#music-name").textContent = "Atual: " + file.name;
   });
@@ -303,7 +303,7 @@ $("#learn-file").addEventListener("change", async (e) => {
     const s = await api("/api/styles/learn", {
       method: "POST",
       body: file,
-      headers: { "x-filename": file.name, "x-hint": encodeURIComponent(hint) },
+      headers: { "x-filename": encodeURIComponent(file.name), "x-hint": encodeURIComponent(hint) },
     });
     toast(`Estilo aprendido: ${s.name}`);
     loadMolds();

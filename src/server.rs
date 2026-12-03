@@ -58,8 +58,14 @@ async fn ui(uri: Uri) -> Response {
 
 /// Recebe um arquivo enviado como corpo bruto e grava em disco.
 async fn receive_file(headers: &HeaderMap, body: Body, dir: PathBuf) -> anyhow::Result<PathBuf> {
-    let raw = headers.get("x-filename").and_then(|v| v.to_str().ok()).unwrap_or("arquivo");
-    let name: String = raw.chars().map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' { c } else { '_' }).collect();
+    // O nome vem codificado (encodeURIComponent) para aceitar acentos.
+    let raw = headers
+        .get("x-filename")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| urlencoding::decode(v).ok().map(|c| c.into_owned()))
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| "arquivo".into());
+    let name: String = raw.chars().map(|c| if c.is_alphanumeric() || c == '.' || c == '-' { c } else { '_' }).collect();
     let dest = dir.join(format!("{}_{name}", store::new_id()));
     let mut file = tokio::fs::File::create(&dest).await?;
     let mut stream = body.into_data_stream();
