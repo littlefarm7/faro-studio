@@ -1,5 +1,8 @@
-//! Roteiro, SEO e aprendizado de estilo com a API do Claude (HTTP direto:
-//! não há SDK oficial da Anthropic para Rust). Saída estruturada por JSON Schema.
+//! Roteiro, SEO e aprendizado de estilo. Dois "cérebros":
+//! - OpenCode (grátis): usa os modelos do OpenCode instalado no computador (opencode.rs).
+//! - Claude (pago): API da Anthropic por HTTP direto (não há SDK oficial para Rust),
+//!   com saída estruturada por JSON Schema.
+use crate::opencode;
 use crate::store::settings;
 use anyhow::{anyhow, bail, Result};
 use base64::Engine;
@@ -9,12 +12,22 @@ use std::path::PathBuf;
 const API_URL: &str = "https://api.anthropic.com/v1/messages";
 const API_VERSION: &str = "2026-10-21";
 
+/// "opencode" ou "claude". Sem escolha salva: Claude se houver chave, senão OpenCode.
+pub fn provider() -> String {
+    match settings::str("aiProvider").as_str() {
+        "claude" => "claude".into(),
+        "opencode" => "opencode".into(),
+        _ if !settings::str("anthropicKey").is_empty() => "claude".into(),
+        _ => "opencode".into(),
+    }
+}
+
 fn api_key() -> Result<String> {
     let key = settings::str("anthropicKey");
     if !key.is_empty() {
         return Ok(key);
     }
-    std::env::var("ANTHROPIC_API_KEY").map_err(|_| anyhow!("Defina a chave da API Anthropic em Configurações."))
+    std::env::var("ANTHROPIC_API_KEY").map_err(|_| anyhow!("Coloque a chave do Claude em Ajustes, ou escolha o OpenCode (grátis)."))
 }
 
 fn model() -> String {
@@ -22,8 +35,22 @@ fn model() -> String {
     if m.is_empty() { "claude-opus-5-5".into() } else { m }
 }
 
-/// Faz o pedido e devolve o JSON já validado pelo esquema.
-async fn structured(system: Option<&str>, content: Value, schema: Value, max_tokens: u32) -> Result<Value> {
+/// Pede um JSON no formato do esquema ao cérebro escolhido.
+async fn structured(system: Option<&str>, prompt: &str, images: &[PathBuf], schema: Value, max_tokens: u32) -> Result<Value> {
+    if provider() == "opencode" {
+        return opencode::structured(system, prompt, &schema, images).await;
+    }
+    let mut content: Vec<Value> = vec![];
+    for f in images {
+        let data = base64::engine::general_purpose::STANDARD.encode(std::fs::read(f)?);
+        content.push(json!({ "type": "image", "source": { "type": "base64", "media_type": "image/jpeg", "data": data } }));
+    }
+    content.push(json!({ "type": "text", "text": prompt }));
+    claude(system, Value::Array(content), schema, max_tokens).await
+}
+
+/// Faz o pedido ao Claude e devolve o JSON já validado pelo esquema.
+async fn claude(system: Option<&str>, content: Value, schema: Value, max_tokens: u32) -> Result<Value> {
     let mut body = json!({
         "model": model(),
         "max_tokens": max_tokens,
@@ -166,27 +193,47 @@ pub async fn write_script(mold: &Value, topic: &str, reference: &Value) -> Resul
         );
     }
     prompt += "\nDivida a narração em cenas de 20 a 45 palavras. Escreva título, descrição, tags e texto de thumbnail no idioma do canal.";
-    let script = structured(Some(system), json!(prompt), script_schema(), 16000).await?;
-    if script["scenes"].as_array().map(|a| a.is_empty()).unwrap_or(true) {
-        bail!("O roteiro veio sem cenas.");
+    let mut script = structured(Some(system), &prompt, &[], script_schema(), 16000).await?;
+    // Modelos sem saída estruturada (OpenCode) podem pular campos: completa o que faltar.
+    let scenes: Vec<Value> = script["scenes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|s| {
+            let narration = s["narration"].as_str().or(s.as_str())?.trim().to_string();
+            (!narration.is_empty()).then(|| json!({ "narration": narration, "query": s["query"].as_str().unwrap_or("cinematic") }))
+        })
+        .collect();
+    if scenes.is_empty() {
+        bail!("O roteiro veio sem cenas. Tente de novo ou troque o modelo em Ajustes.");
+    }
+    script["scenes"] = json!(scenes);
+    if !script["title"].is_string() {
+        script["title"] = json!(topic);
+    }
+    for key in ["description", "thumbnailText"] {
+        if !script[key].is_string() {
+            script[key] = json!(if key == "thumbnailText" { topic } else { "" });
+        }
+    }
+    for key in ["tags", "hashtags"] {
+        if !script[key].is_array() {
+            script[key] = json!([]);
+        }
     }
     Ok(script)
 }
 
 /// Olha quadros de um vídeo de referência e devolve parâmetros de edição.
 pub async fn learn_style(frames: &[PathBuf], total_seconds: f64, hint: &str) -> Result<Value> {
-    let mut content: Vec<Value> = vec![];
-    for f in frames {
-        let data = base64::engine::general_purpose::STANDARD.encode(std::fs::read(f)?);
-        content.push(json!({ "type": "image", "source": { "type": "base64", "media_type": "image/jpeg", "data": data } }));
-    }
     let extra = if hint.trim().is_empty() { String::new() } else { format!(" Observação do usuário: {hint}") };
-    content.push(json!({ "type": "text", "text": format!(
+    let prompt = format!(
         "Estes são {} quadros espaçados de um vídeo de {}s. Descreva o estilo de edição como parâmetros para um editor \
          automático baseado em FFmpeg: correção de cor, granulado, vinheta, tom, faixas pretas, tipo de movimento nas imagens, \
          ritmo de cortes e aparência das legendas (cor, tamanho, posição, maiúsculas, caixa, palavras por legenda). \
          Se não houver legenda visível, proponha uma que combine com o visual. Dê um nome curto e original ao estilo.{extra}",
-        frames.len(), total_seconds.round()
-    )}));
-    structured(None, Value::Array(content), style_schema(), 8000).await
+        frames.len(),
+        total_seconds.round()
+    );
+    structured(None, &prompt, frames, style_schema(), 8000).await
 }

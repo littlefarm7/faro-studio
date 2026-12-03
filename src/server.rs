@@ -313,6 +313,31 @@ async fn dashboard(Query(q): Query<HashMap<String, String>>) -> ApiResult {
     Ok(Json(json!(out)))
 }
 
+/// Situação do OpenCode instalado e seus modelos.
+async fn opencode_status() -> ApiResult {
+    Ok(Json(crate::opencode::status().await))
+}
+
+/// O que falta configurar (a interface mostra isso como lista de primeiros passos).
+async fn setup_status() -> ApiResult {
+    let provider = ai::provider();
+    let brain_ready = if provider == "claude" {
+        !settings::str("anthropicKey").is_empty() || std::env::var_os("ANTHROPIC_API_KEY").is_some()
+    } else {
+        crate::opencode::locate().is_some()
+    };
+    Ok(Json(json!({
+        "brain": provider,
+        "brainReady": brain_ready,
+        "channels": MOLDS.all().len(),
+        "youtubeKey": !settings::str("youtubeKey").is_empty(),
+        "oauth": !settings::str("googleClientId").is_empty() && !settings::str("googleClientSecret").is_empty(),
+        "connected": CHANNELS.all().len(),
+        "pexels": !settings::str("pexelsKey").is_empty(),
+        "ffmpeg": media::ffmpeg_path().is_ok(),
+    })))
+}
+
 async fn quit() -> ApiResult {
     tokio::spawn(async {
         tokio::time::sleep(std::time::Duration::from_millis(300)).await;
@@ -347,6 +372,8 @@ pub fn router() -> Router {
         .route(youtube::REDIRECT_PATH, get(oauth_callback))
         .route("/api/dashboard", get(dashboard))
         .route("/api/quit", post(quit))
+        .route("/api/opencode", get(opencode_status))
+        .route("/api/status", get(setup_status))
         .nest_service("/media", ServeDir::new(store::output_dir()))
         .fallback(ui)
         .layer(DefaultBodyLimit::disable())

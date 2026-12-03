@@ -3,6 +3,7 @@
 
 mod ai;
 mod media;
+mod opencode;
 mod producer;
 mod server;
 mod store;

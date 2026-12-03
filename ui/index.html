@@ -4,171 +4,229 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Faro Studio</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23ffe600'/%3E%3Crect x='6' y='6' width='12' height='20' fill='%2314072b'/%3E%3Crect x='20' y='12' width='6' height='8' fill='%23ff2a6d'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="app.css" />
 </head>
 <body>
   <header class="top">
-    <a class="brand" href="#ideias"><span class="dot"></span>faro<em>studio</em></a>
-    <nav id="tabs">
+    <a class="brand" href="#inicio" aria-label="Faro Studio, início">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span class="brand-name">faro<b>studio</b></span>
+    </a>
+    <nav id="tabs" aria-label="Seções">
+      <a href="#inicio">Início</a>
       <a href="#ideias">Ideias</a>
-      <a href="#moldes">Moldes</a>
-      <a href="#producao">Produção</a>
-      <a href="#upload">Upload</a>
-      <a href="#painel">Painel</a>
-      <a href="#config" class="gear" title="Configurações">Configurações</a>
-      <button id="quit" type="button" title="Fechar o Faro Studio">Sair</button>
+      <a href="#canais">Canais</a>
+      <a href="#publicar">Publicar <span class="pill" id="ready-count" hidden></span></a>
+      <a href="#resultados">Resultados</a>
+      <a href="#ajustes">Ajustes</a>
     </nav>
+    <button id="quit" class="ghost" type="button" title="Fechar o Faro Studio">Sair</button>
   </header>
 
   <main>
+    <!-- INÍCIO: fazer vídeo -->
+    <section id="view-inicio" class="view">
+      <div id="setup" class="setup" hidden></div>
+
+      <form id="make-form" class="console">
+        <label for="topics" class="console-title">Sobre o que é o vídeo?</label>
+        <textarea id="topics" name="topics" rows="2" placeholder="Ex.: o navio que foi encontrado sem ninguém a bordo"></textarea>
+        <p class="hint">Quer vários? Escreva um assunto por linha: cada linha vira um vídeo.</p>
+        <div id="make-ref" class="ref" hidden></div>
+        <div class="console-row">
+          <label class="field-inline">Canal
+            <select name="moldId" id="make-mold"></select>
+          </label>
+          <button class="btn-primary btn-big" type="submit">Fazer vídeo</button>
+        </div>
+      </form>
+
+      <div class="section-head">
+        <h2>Seus vídeos</h2>
+        <p>O app escreve o roteiro, grava a voz, monta o vídeo e cria a capa. Você só confere e publica.</p>
+      </div>
+      <div id="queue" class="stack"></div>
+    </section>
+
     <!-- IDEIAS -->
     <section id="view-ideias" class="view">
-      <div class="head">
-        <h1>Caçada de ideias</h1>
-        <p>Digite um nicho. Mostramos os vídeos que mais passaram da média do próprio canal.</p>
+      <div class="section-head">
+        <h1>Ideias</h1>
+        <p>Veja quais vídeos de um assunto fizeram muito mais sucesso do que o normal do canal que postou.</p>
       </div>
-      <form id="hunt-form" class="bar">
-        <input name="niche" placeholder="Ex.: mistérios do oceano, finanças pessoais, curiosidades da história" required />
-        <select name="days">
-          <option value="7">7 dias</option>
-          <option value="30" selected>30 dias</option>
-          <option value="90">90 dias</option>
-          <option value="365">1 ano</option>
-        </select>
-        <select name="duration">
-          <option value="any">Qualquer duração</option>
-          <option value="short">Curtos (&lt;4min)</option>
-          <option value="medium">Médios (4–20min)</option>
-          <option value="long">Longos (&gt;20min)</option>
-        </select>
-        <select name="region">
-          <option value="">Qualquer país</option>
-          <option value="BR" selected>Brasil</option>
-          <option value="PT">Portugal</option>
-          <option value="US">EUA</option>
-          <option value="ES">Espanha</option>
-          <option value="MX">México</option>
-        </select>
-        <button class="primary">Caçar</button>
+      <form id="hunt-form" class="console">
+        <label for="niche" class="console-title">Que assunto você quer explorar?</label>
+        <div class="console-row">
+          <input id="niche" name="niche" placeholder="Ex.: mistérios do oceano" required />
+          <button class="btn-primary" type="submit">Buscar ideias</button>
+        </div>
+        <details class="more">
+          <summary>Mais filtros</summary>
+          <div class="grid-3">
+            <label>Publicados nos últimos
+              <select name="days">
+                <option value="7">7 dias</option>
+                <option value="30" selected>30 dias</option>
+                <option value="90">3 meses</option>
+                <option value="365">1 ano</option>
+              </select>
+            </label>
+            <label>Duração
+              <select name="duration">
+                <option value="any">Qualquer</option>
+                <option value="short">Curtos (até 4 min)</option>
+                <option value="medium">Médios (4 a 20 min)</option>
+                <option value="long">Longos (mais de 20 min)</option>
+              </select>
+            </label>
+            <label>País
+              <select name="region">
+                <option value="">Todos</option>
+                <option value="BR" selected>Brasil</option>
+                <option value="PT">Portugal</option>
+                <option value="US">Estados Unidos</option>
+                <option value="ES">Espanha</option>
+                <option value="MX">México</option>
+              </select>
+            </label>
+          </div>
+        </details>
       </form>
-      <div class="sub-tabs">
-        <button data-ideas="results" class="on">Resultados</button>
-        <button data-ideas="saved">Salvas <span id="saved-count"></span></button>
+      <div class="switch" role="tablist">
+        <button type="button" data-ideas="results" class="on">Resultados</button>
+        <button type="button" data-ideas="saved">Guardadas <span id="saved-count"></span></button>
       </div>
-      <div id="hunt-results" class="grid ideas"></div>
+      <div id="hunt-results" class="grid-cards"></div>
       <div id="hunt-more" class="center"></div>
     </section>
 
-    <!-- MOLDES -->
-    <section id="view-moldes" class="view">
-      <div class="head row">
+    <!-- CANAIS -->
+    <section id="view-canais" class="view">
+      <div class="section-head row">
         <div>
-          <h1>Moldes</h1>
-          <p>Cada canal tem um molde: nicho, tom, voz, estilo de edição e produto.</p>
+          <h1>Canais</h1>
+          <p>Cada canal guarda o assunto, a voz e o visual. Todo vídeo sai no mesmo estilo.</p>
         </div>
-        <button class="primary" id="new-mold">+ Novo molde</button>
+        <button class="btn-primary" id="new-mold" type="button">Novo canal</button>
       </div>
-      <div id="mold-list" class="grid molds"></div>
+      <div id="mold-list" class="grid-cards"></div>
 
-      <div class="head row" style="margin-top:48px">
+      <div class="section-head row spaced">
         <div>
-          <h2>Estilos de edição</h2>
-          <p>Os prontos ficam abaixo. Para criar um novo, envie um vídeo de referência e ele aprende o estilo.</p>
+          <h2>Visuais de edição</h2>
+          <p>São 12 prontos. Para criar um parecido com um vídeo que você gosta, envie esse vídeo.</p>
         </div>
-        <label class="btn">
-          Aprender de um vídeo
+        <label class="btn-secondary">Criar visual a partir de um vídeo
           <input type="file" id="learn-file" accept="video/*" hidden />
         </label>
       </div>
-      <div id="style-list" class="grid styles"></div>
+      <div id="style-list" class="grid-styles"></div>
     </section>
 
-    <!-- PRODUÇÃO -->
-    <section id="view-producao" class="view">
-      <div class="head">
-        <h1>Produção</h1>
-        <p>Escolha o molde, escreva os temas (um por linha) e clique em Produzir. Roteiro, voz, edição, thumbnail e SEO saem prontos.</p>
+    <!-- PUBLICAR -->
+    <section id="view-publicar" class="view">
+      <div class="section-head">
+        <h1>Publicar</h1>
+        <p>Título, capa, descrição e tags já vêm prontos. Confira e publique no YouTube.</p>
       </div>
-      <form id="produce-form" class="card produce">
-        <label>Molde
-          <select name="moldId" id="produce-mold" required></select>
-        </label>
-        <label>Temas <small>um por linha: cada linha vira um vídeo</small>
-          <textarea name="topics" rows="4" placeholder="A cidade que sumiu do mapa em uma noite&#10;O mistério do navio fantasma de 1872"></textarea>
-        </label>
-        <div id="produce-ref" class="ref" hidden></div>
-        <div class="actions"><button class="primary big">Produzir</button></div>
-      </form>
-      <h2>Fila</h2>
-      <div id="queue" class="list"></div>
+      <div id="upload-list" class="stack"></div>
     </section>
 
-    <!-- UPLOAD -->
-    <section id="view-upload" class="view">
-      <div class="head">
-        <h1>Upload</h1>
-        <p>Título, thumbnail, descrição e tags já vêm prontos. Revise e clique em Upload.</p>
-      </div>
-      <div id="upload-list" class="list"></div>
-    </section>
-
-    <!-- PAINEL -->
-    <section id="view-painel" class="view">
-      <div class="head row">
+    <!-- RESULTADOS -->
+    <section id="view-resultados" class="view">
+      <div class="section-head row">
         <div>
-          <h1>Painel</h1>
-          <p>Views, inscritos, AdSense, vendas e parcerias de cada canal.</p>
+          <h1>Resultados</h1>
+          <p>Views, inscritos e dinheiro de cada canal do YouTube conectado.</p>
         </div>
-        <div class="row gap">
-          <select id="dash-days">
-            <option value="7">7 dias</option>
-            <option value="28" selected>28 dias</option>
-            <option value="90">90 dias</option>
+        <div class="actions">
+          <select id="dash-days" aria-label="Período">
+            <option value="7">Últimos 7 dias</option>
+            <option value="28" selected>Últimos 28 dias</option>
+            <option value="90">Últimos 90 dias</option>
           </select>
-          <button id="dash-refresh">Atualizar</button>
-          <a class="btn primary" href="/api/auth/youtube">+ Conectar canal</a>
+          <button id="dash-refresh" class="btn-secondary" type="button">Atualizar</button>
+          <a class="btn-primary" href="/api/auth/youtube">Conectar canal do YouTube</a>
         </div>
       </div>
-      <div id="dash-totals" class="totals"></div>
-      <div id="dash" class="list"></div>
+      <div id="dash-totals" class="kpis"></div>
+      <div id="dash" class="stack"></div>
     </section>
 
-    <!-- CONFIG -->
-    <section id="view-config" class="view">
-      <div class="head">
-        <h1>Configurações</h1>
-        <p>As chaves ficam só neste computador, em <code>data/settings.json</code>.</p>
+    <!-- AJUSTES -->
+    <section id="view-ajustes" class="view">
+      <div class="section-head">
+        <h1>Ajustes</h1>
+        <p>Tudo fica salvo só neste computador.</p>
       </div>
-      <form id="settings-form" class="card settings">
-        <fieldset>
-          <legend>Claude (roteiro, SEO, aprender estilos)</legend>
-          <label>Chave da API Anthropic <input name="anthropicKey" autocomplete="off" placeholder="sk-ant-…" /></label>
-          <label>Modelo <input name="claudeModel" placeholder="claude-opus-5-5" /></label>
+      <form id="settings-form" class="stack">
+        <fieldset class="panel">
+          <legend>Cérebro do app</legend>
+          <p class="hint">É a inteligência artificial que escreve o roteiro, o título e a descrição.</p>
+          <div class="choices">
+            <label class="choice">
+              <input type="radio" name="aiProvider" value="opencode" />
+              <span class="choice-body">
+                <strong>OpenCode</strong>
+                <span>Grátis. Usa os modelos gratuitos do OpenCode instalado neste computador.</span>
+              </span>
+            </label>
+            <label class="choice">
+              <input type="radio" name="aiProvider" value="claude" />
+              <span class="choice-body">
+                <strong>Claude</strong>
+                <span>Pago por uso. Roteiros melhores e entende vídeos de referência.</span>
+              </span>
+            </label>
+          </div>
+          <div id="brain-opencode" class="brain"></div>
+          <div id="brain-claude" class="brain">
+            <label>Chave do Claude <input name="anthropicKey" autocomplete="off" placeholder="sk-ant-…" /></label>
+            <p class="hint">Crie em console.anthropic.com, em API Keys.</p>
+          </div>
         </fieldset>
-        <fieldset>
+
+        <fieldset class="panel">
           <legend>YouTube</legend>
-          <label>Chave da YouTube Data API v3 (caçada de ideias) <input name="youtubeKey" autocomplete="off" /></label>
-          <label>OAuth Client ID (upload e painel) <input name="googleClientId" autocomplete="off" /></label>
-          <label>OAuth Client Secret <input name="googleClientSecret" autocomplete="off" /></label>
-          <p class="hint">URI de redirecionamento autorizado no Google Cloud: <code id="redirect-uri"></code></p>
+          <label>Chave para buscar ideias <input name="youtubeKey" autocomplete="off" /></label>
+          <label>ID do cliente (para publicar e ver resultados) <input name="googleClientId" autocomplete="off" /></label>
+          <label>Chave secreta do cliente <input name="googleClientSecret" autocomplete="off" /></label>
+          <details class="more">
+            <summary>Como conseguir essas chaves</summary>
+            <ol class="howto">
+              <li>Entre em console.cloud.google.com e crie um projeto.</li>
+              <li>Ative a <b>YouTube Data API v3</b> e a <b>YouTube Analytics API</b>.</li>
+              <li>Em Credenciais, crie uma <b>Chave de API</b> e cole no primeiro campo.</li>
+              <li>Crie um <b>ID do cliente OAuth</b> do tipo Aplicativo da Web, com este endereço de redirecionamento: <code id="redirect-uri"></code></li>
+              <li>Na tela de consentimento, adicione seu e-mail como usuário de teste.</li>
+            </ol>
+          </details>
         </fieldset>
-        <fieldset>
-          <legend>Imagens e vídeos de banco</legend>
-          <label>Chave da API Pexels (grátis) <input name="pexelsKey" autocomplete="off" /></label>
-          <p class="hint">Sem essa chave, os vídeos usam fundos em degradê.</p>
+
+        <fieldset class="panel">
+          <legend>Imagens dos vídeos</legend>
+          <label>Chave do Pexels <input name="pexelsKey" autocomplete="off" /></label>
+          <p class="hint">Grátis em pexels.com/api. Sem ela, os vídeos usam fundos coloridos no lugar das fotos.</p>
         </fieldset>
-        <fieldset>
-          <legend>Fontes (opcional)</legend>
-          <label>Fonte das legendas (.ttf) <input name="fontPath" placeholder="C:/Windows/Fonts/arialbd.ttf" /></label>
-          <label>Fonte da thumbnail (.ttf) <input name="thumbFontPath" placeholder="C:/Windows/Fonts/impact.ttf" /></label>
-        </fieldset>
-        <div class="actions"><button class="primary">Salvar</button></div>
+
+        <details class="more panel-more">
+          <summary>Avançado</summary>
+          <div class="stack">
+            <label>Modelo do Claude <input name="claudeModel" placeholder="claude-opus-5-5" /></label>
+            <label>Caminho do OpenCode (se ele não for achado sozinho) <input name="opencodePath" placeholder="C:\Users\…\opencode.exe" /></label>
+            <label>Fonte das legendas (.ttf) <input name="fontPath" /></label>
+            <label>Fonte da capa (.ttf) <input name="thumbFontPath" /></label>
+          </div>
+        </details>
+
+        <div class="actions end"><button class="btn-primary btn-big" type="submit">Salvar ajustes</button></div>
       </form>
     </section>
   </main>
 
   <dialog id="dlg"><form method="dialog" id="dlg-form"></form></dialog>
-  <div id="toast"></div>
+  <div id="toast" role="status" aria-live="polite"></div>
   <script src="app.js" type="module"></script>
 </body>
 </html>

@@ -3,18 +3,24 @@ const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-const num = (n) => new Intl.NumberFormat("pt-BR", { notation: n >= 10000 ? "compact" : "standard", maximumFractionDigits: 1 }).format(n || 0);
+const num = (n) =>
+  new Intl.NumberFormat("pt-BR", { notation: n >= 10000 ? "compact" : "standard", maximumFractionDigits: 1 }).format(n || 0);
 const money = (n, cur = "USD") => new Intl.NumberFormat("pt-BR", { style: "currency", currency: cur }).format(n || 0);
 const ago = (d) => {
   const days = Math.floor((Date.now() - new Date(d)) / 864e5);
-  return days < 1 ? "hoje" : days === 1 ? "ontem" : days < 30 ? `há ${days} dias` : days < 365 ? `há ${Math.floor(days / 30)} meses` : `há ${Math.floor(days / 365)} anos`;
+  if (days < 1) return "hoje";
+  if (days === 1) return "ontem";
+  if (days < 30) return `há ${days} dias`;
+  if (days < 365) return `há ${Math.floor(days / 30)} meses`;
+  return `há ${Math.floor(days / 365)} anos`;
 };
 
 async function api(url, opts = {}) {
+  const isFile = opts.body instanceof Blob;
   const res = await fetch(url, {
     ...opts,
-    headers: opts.body && !(opts.body instanceof Blob) ? { "content-type": "application/json", ...opts.headers } : opts.headers,
-    body: opts.body && !(opts.body instanceof Blob) ? JSON.stringify(opts.body) : opts.body,
+    headers: opts.body && !isFile ? { "content-type": "application/json", ...opts.headers } : opts.headers,
+    body: opts.body && !isFile ? JSON.stringify(opts.body) : opts.body,
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || res.statusText);
@@ -26,7 +32,7 @@ function toast(msg, bad = false) {
   el.textContent = msg;
   if (bad) el.className = "bad";
   $("#toast").append(el);
-  setTimeout(() => el.remove(), bad ? 7000 : 3500);
+  setTimeout(() => el.remove(), bad ? 8000 : 3500);
 }
 
 async function busy(btn, fn) {
@@ -40,62 +46,215 @@ async function busy(btn, fn) {
   }
 }
 
+const PRIVACY = { private: "Só eu (privado)", unlisted: "Quem tiver o link", public: "Todo mundo (público)" };
+
 // ---------- navegação ----------
-const views = ["ideias", "moldes", "producao", "upload", "painel", "config"];
+const views = ["inicio", "ideias", "canais", "publicar", "resultados", "ajustes"];
+const state = { molds: [], styles: [], voices: [], channels: [], steps: [], reference: null, hunt: null, status: null };
+
 function route() {
   const [name, query] = location.hash.slice(1).split("?");
-  const view = views.includes(name) ? name : "ideias";
+  const view = views.includes(name) ? name : "inicio";
   $$(".view").forEach((v) => v.classList.toggle("on", v.id === `view-${view}`));
   $$("#tabs a").forEach((a) => a.classList.toggle("on", a.getAttribute("href") === `#${view}`));
   const params = new URLSearchParams(query || "");
   if (params.get("conectado")) toast(`Canal conectado: ${params.get("conectado")}`);
   loaders[view]?.();
+  window.scrollTo(0, 0);
 }
 window.addEventListener("hashchange", route);
 
-const state = { molds: [], styles: [], voices: [], channels: [], steps: [], reference: null, hunt: null };
+// Um único lugar para os cliques (data-action="…").
+const actions = {};
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("[data-action]");
+  if (!t) return;
+  const fn = actions[t.dataset.action];
+  if (fn) fn(t, e);
+});
+
+// ---------- INÍCIO ----------
+async function loadHome() {
+  const [status, molds, steps] = await Promise.all([api("/api/status"), api("/api/molds"), state.steps.length ? state.steps : api("/api/steps")]);
+  state.status = status;
+  state.molds = molds;
+  state.steps = steps;
+  renderSetup();
+
+  const sel = $("#make-mold");
+  const current = sel.value;
+  sel.innerHTML = molds.length
+    ? molds.map((m) => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join("")
+    : `<option value="">Crie um canal primeiro</option>`;
+  if (current && molds.some((m) => m.id === current)) sel.value = current;
+
+  const ref = state.reference;
+  $("#make-ref").hidden = !ref;
+  if (ref) {
+    $("#make-ref").innerHTML = `<img src="${esc(ref.thumbnail)}" alt="" />
+      <div class="grow"><span class="hint">Inspirado em</span><br /><b>${esc(ref.title)}</b></div>
+      <button type="button" class="small" data-action="clear-ref">Tirar</button>`;
+    if (!$("#topics").value.trim()) $("#topics").value = ref.title;
+  }
+  renderQueue();
+}
+
+function renderSetup() {
+  const s = state.status;
+  const steps = [
+    {
+      done: s.brainReady,
+      text: s.brain === "opencode"
+        ? "Instale o OpenCode (grátis) para o app escrever os roteiros."
+        : "Coloque a chave do Claude para o app escrever os roteiros.",
+      link: "#ajustes", label: "Abrir ajustes",
+    },
+    { done: s.channels > 0, text: "Crie seu primeiro canal: assunto, voz e visual.", action: "new-mold", label: "Criar canal" },
+    { done: s.pexels, text: "Opcional: chave grátis do Pexels para usar fotos reais nos vídeos.", link: "#ajustes", label: "Colocar chave" },
+  ];
+  const pending = steps.filter((x) => !x.done);
+  // Só o Pexels faltando não bloqueia: some a caixa quando o essencial está pronto.
+  $("#setup").hidden = s.brainReady && s.channels > 0;
+  if ($("#setup").hidden) return;
+  $("#setup").innerHTML = `<h2>Antes do primeiro vídeo</h2>
+    <ol class="steps-todo">${steps
+      .map(
+        (x) => `<li class="${x.done ? "done" : ""}"><span class="grow">${esc(x.text)}</span>${
+          x.done ? "" : x.link ? `<a class="btn-secondary small" href="${x.link}">${x.label}</a>` : `<button type="button" class="small" data-action="${x.action}">${x.label}</button>`
+        }</li>`,
+      )
+      .join("")}</ol>`;
+  return pending;
+}
+
+actions["clear-ref"] = () => {
+  state.reference = null;
+  loadHome();
+};
+
+$("#make-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const btn = $("button[type=submit]", e.target);
+  busy(btn, async () => {
+    if (!state.molds.length) {
+      openMold();
+      throw new Error("Crie um canal primeiro.");
+    }
+    const topics = $("#topics").value.split("\n");
+    const r = await api("/api/videos", { method: "POST", body: { moldId: $("#make-mold").value, topics, reference: state.reference } });
+    toast(r.length === 1 ? "Vídeo na fila. Pode acompanhar aqui embaixo." : `${r.length} vídeos na fila.`);
+    $("#topics").value = "";
+    state.reference = null;
+    loadHome();
+  });
+});
+
+let videosCache = [];
+function jobStatus(v) {
+  if (v.status === "queued") return { cls: "run", text: "Na fila, já já começa" };
+  if (v.status === "running") return { cls: "run", text: `Fazendo: ${state.steps[v.step] || "…"} (${v.step + 1} de 6)` };
+  if (v.status === "done") return { cls: "ok", text: v.upload?.status === "uploaded" ? "Publicado" : "Pronto para publicar" };
+  return { cls: "bad", text: "Deu erro" };
+}
+
+async function renderQueue() {
+  videosCache = await api("/api/videos");
+  const ready = videosCache.filter((v) => v.status === "done" && v.upload?.status !== "uploaded").length;
+  $("#ready-count").hidden = !ready;
+  $("#ready-count").textContent = ready;
+  if (!videosCache.length) {
+    $("#queue").innerHTML = `<div class="empty"><b>Nenhum vídeo ainda.</b><br />Escreva um assunto lá em cima e clique em Fazer vídeo.</div>`;
+    return;
+  }
+  $("#queue").innerHTML = videosCache
+    .map((v) => {
+      const st = jobStatus(v);
+      const mold = state.molds.find((m) => m.id === v.moldId);
+      const mins = v.duration ? `${Math.floor(v.duration / 60)}min ${Math.round(v.duration % 60)}s` : "";
+      return `<article class="job ${v.status}">
+        <div class="poster">${v.status === "done" ? `<img src="/media/${esc(v.id)}/thumb.jpg?${v.updatedAt}" alt="Capa do vídeo" />` : esc(st.text.split(":")[0])}</div>
+        <div>
+          <h3>${esc(v.title || v.topic)}</h3>
+          <p class="status ${st.cls}">${esc(st.text)}</p>
+          <p class="hint">${esc(mold?.name || "")}${mins ? ` · ${mins}` : ""}</p>
+          ${v.status === "running" || v.status === "queued" ? `<div class="bar" role="progressbar" aria-valuenow="${v.progress || 0}" aria-valuemin="0" aria-valuemax="100"><i style="width:${v.progress || 0}%"></i></div>` : ""}
+          ${v.error ? `<p class="err">${esc(v.error)}</p>` : ""}
+          <details><summary>Ver detalhes</summary><pre class="log">${esc((v.log || []).join("\n"))}</pre></details>
+        </div>
+        <div class="side">
+          ${v.status === "done" && v.upload?.status !== "uploaded" ? `<a class="btn-primary" href="#publicar">Publicar</a>` : ""}
+          ${v.upload?.status === "uploaded" ? `<a class="btn-secondary" href="${esc(v.upload.url)}" target="_blank" rel="noopener">Ver no YouTube</a>` : ""}
+          ${v.status === "error" ? `<button type="button" data-action="retry" data-id="${esc(v.id)}">Tentar de novo</button>` : ""}
+          ${v.status !== "running" ? `<button type="button" class="danger small" data-action="del-video" data-id="${esc(v.id)}">Apagar</button>` : ""}
+        </div>
+      </article>`;
+    })
+    .join("");
+}
+
+actions.retry = async (t) => {
+  await api(`/api/videos/${t.dataset.id}/retry`, { method: "POST" });
+  renderQueue();
+};
+actions["del-video"] = async (t) => {
+  if (!confirm("Apagar este vídeo e os arquivos dele?")) return;
+  await busy(t, () => api(`/api/videos/${t.dataset.id}`, { method: "DELETE" }));
+  if (location.hash.startsWith("#publicar")) loadUploads();
+  else renderQueue();
+};
+
+setInterval(() => {
+  const onHome = !location.hash || location.hash.startsWith("#inicio");
+  if (onHome && videosCache.some((v) => v.status === "running" || v.status === "queued")) renderQueue();
+}, 2500);
 
 // ---------- IDEIAS ----------
 let ideasTab = "results";
+let huntItems = [];
+let savedIdeas = [];
+
 function ideaCard(v, saved) {
-  const hot = v.multiplier >= 10;
-  return `<article class="idea">
-    <a class="thumb" href="${esc(v.url)}" target="_blank" rel="noopener">
+  const fire = v.multiplier >= 10;
+  return `<article class="card idea">
+    <a class="thumb" href="${esc(v.url)}" target="_blank" rel="noopener" title="Abrir no YouTube">
       <img src="${esc(v.thumbnail)}" alt="" loading="lazy" />
-      <span class="mult ${hot ? "hot" : ""}">${v.multiplier}x</span>
+      <span class="mult ${fire ? "fire" : ""}">${v.multiplier}x</span>
     </a>
     <div class="body">
       <h3>${esc(v.title)}</h3>
-      <div class="meta"><span>${esc(v.channel)}</span><span>${num(v.subs)} inscritos</span></div>
-      <div class="meta"><span>${num(v.views)} views</span><span>${num(v.viewsPerDay)}/dia</span><span>${ago(v.publishedAt)}</span></div>
-      <div class="meta"><span>média do canal: ${num(v.channelAvg)}</span></div>
+      <p class="meta">${num(v.views)} views ${ago(v.publishedAt)}. O canal costuma ter ${num(v.channelAvg)} por vídeo.</p>
+      <p class="meta">${esc(v.channel)}, ${num(v.subs)} inscritos</p>
     </div>
     <div class="foot">
-      ${saved ? `<button data-del-idea="${esc(v.id)}">Remover</button>` : `<button data-save-idea="${esc(v.videoId)}">Salvar</button>`}
-      <button class="primary" data-use-idea="${esc(v.videoId)}">Produzir</button>
+      <button type="button" class="btn-primary small" data-action="use-idea" data-id="${esc(v.videoId)}">Usar esta ideia</button>
+      ${saved
+        ? `<button type="button" class="small" data-action="del-idea" data-id="${esc(v.id)}">Tirar</button>`
+        : `<button type="button" class="small" data-action="save-idea" data-id="${esc(v.videoId)}">Guardar</button>`}
     </div>
   </article>`;
 }
 
-let huntItems = [];
-let savedIdeas = [];
 async function loadIdeas() {
   savedIdeas = await api("/api/ideas");
   $("#saved-count").textContent = savedIdeas.length ? `(${savedIdeas.length})` : "";
   renderIdeas();
 }
 function renderIdeas() {
-  $$(".sub-tabs button").forEach((b) => b.classList.toggle("on", b.dataset.ideas === ideasTab));
+  $$(".switch button").forEach((b) => b.classList.toggle("on", b.dataset.ideas === ideasTab));
   const list = ideasTab === "saved" ? savedIdeas : huntItems;
   $("#hunt-results").innerHTML = list.length
     ? list.map((v) => ideaCard(v, ideasTab === "saved")).join("")
-    : `<div class="empty" style="grid-column:1/-1">${ideasTab === "saved" ? "Nenhuma ideia salva ainda." : "Escreva um nicho e clique em Caçar."}</div>`;
-  $("#hunt-more").innerHTML = ideasTab === "results" && state.hunt?.nextPageToken ? `<button id="more">Carregar mais</button>` : "";
+    : `<div class="empty" style="grid-column:1/-1">${ideasTab === "saved"
+        ? "Nenhuma ideia guardada. Busque um assunto e clique em Guardar nas que gostar."
+        : "<b>O número no canto mostra quantas vezes o vídeo passou da média do canal.</b><br />Quanto maior, mais o assunto chamou atenção."}</div>`;
+  $("#hunt-more").innerHTML = ideasTab === "results" && state.hunt?.nextPageToken
+    ? `<button type="button" data-action="more-ideas">Mostrar mais</button>` : "";
 }
+$$(".switch button").forEach((b) => b.addEventListener("click", () => { ideasTab = b.dataset.ideas; renderIdeas(); }));
 
 $("#hunt-form").addEventListener("submit", (e) => {
   e.preventDefault();
-  const btn = $("button", e.target);
+  const btn = $("button[type=submit]", e.target);
   const form = Object.fromEntries(new FormData(e.target));
   busy(btn, async () => {
     state.hunt = { ...form, nextPageToken: null };
@@ -104,44 +263,41 @@ $("#hunt-form").addEventListener("submit", (e) => {
     state.hunt.nextPageToken = r.nextPageToken;
     ideasTab = "results";
     renderIdeas();
-    if (!r.items.length) toast("Nada encontrado nesse período.");
+    if (!r.items.length) toast("Nada encontrado nesse período. Tente um período maior em Mais filtros.");
   });
 });
-
-document.addEventListener("click", async (e) => {
-  const t = e.target.closest("button, [data-tab]");
-  if (!t) return;
-  if (t.dataset.ideas) {
-    ideasTab = t.dataset.ideas;
+actions["more-ideas"] = (t) =>
+  busy(t, async () => {
+    const r = await api("/api/hunt", { method: "POST", body: { ...state.hunt, days: +state.hunt.days, pageToken: state.hunt.nextPageToken } });
+    const seen = new Set(huntItems.map((x) => x.videoId));
+    huntItems = [...huntItems, ...r.items.filter((x) => !seen.has(x.videoId))].sort((a, b) => b.multiplier - a.multiplier);
+    state.hunt.nextPageToken = r.nextPageToken;
     renderIdeas();
-  }
-  if (t.id === "more") {
-    busy(t, async () => {
-      const r = await api("/api/hunt", { method: "POST", body: { ...state.hunt, days: +state.hunt.days, pageToken: state.hunt.nextPageToken } });
-      const seen = new Set(huntItems.map((x) => x.videoId));
-      huntItems = [...huntItems, ...r.items.filter((x) => !seen.has(x.videoId))].sort((a, b) => b.multiplier - a.multiplier);
-      state.hunt.nextPageToken = r.nextPageToken;
-      renderIdeas();
-    });
-  }
-  if (t.dataset.saveIdea) {
-    const v = huntItems.find((x) => x.videoId === t.dataset.saveIdea);
-    await api("/api/ideas", { method: "POST", body: v });
-    toast("Ideia salva.");
-    loadIdeas();
-  }
-  if (t.dataset.delIdea) {
-    await api(`/api/ideas/${t.dataset.delIdea}`, { method: "DELETE" });
-    loadIdeas();
-  }
-  if (t.dataset.useIdea) {
-    const v = [...huntItems, ...savedIdeas].find((x) => x.videoId === t.dataset.useIdea);
-    state.reference = { title: v.title, channel: v.channel, description: v.description, url: v.url, thumbnail: v.thumbnail };
-    location.hash = "#producao";
-  }
-});
+  });
+actions["save-idea"] = async (t) => {
+  await api("/api/ideas", { method: "POST", body: huntItems.find((x) => x.videoId === t.dataset.id) });
+  toast("Ideia guardada.");
+  loadIdeas();
+};
+actions["del-idea"] = async (t) => {
+  await api(`/api/ideas/${t.dataset.id}`, { method: "DELETE" });
+  loadIdeas();
+};
+actions["use-idea"] = (t) => {
+  const v = [...huntItems, ...savedIdeas].find((x) => x.videoId === t.dataset.id);
+  state.reference = { title: v.title, channel: v.channel, description: v.description, url: v.url, thumbnail: v.thumbnail };
+  location.hash = "#inicio";
+};
 
-// ---------- MOLDES ----------
+// ---------- CANAIS ----------
+function swatch(s, cls = "swatch") {
+  const g = s.grade || {};
+  const filter = `contrast(${g.contrast ?? 1}) saturate(${g.gray ? 0 : g.saturation ?? 1}) brightness(${1 + (g.brightness ?? 0)})`;
+  const tint = s.tint?.color || "#3a2a7a";
+  const word = s.sub?.upper ? "LEGENDA" : "Legenda";
+  return `<span class="${cls}" style="background:linear-gradient(135deg, ${esc(tint)}, #14072b 75%);filter:${filter};color:${esc(s.sub?.color || "#fff")}">${word}</span>`;
+}
+
 async function loadMolds() {
   [state.molds, state.styles, state.channels] = await Promise.all([api("/api/molds"), api("/api/styles"), api("/api/channels")]);
   $("#mold-list").innerHTML = state.molds.length
@@ -149,46 +305,37 @@ async function loadMolds() {
         .map((m) => {
           const st = state.styles.find((s) => s.id === m.styleId);
           const ch = state.channels.find((c) => c.id === m.channelId);
-          return `<div class="tile">
+          return `<article class="card">
             <h3>${esc(m.name)}</h3>
-            <p>${esc(m.niche || "Sem nicho")}</p>
+            <p class="meta">${esc(m.niche || "Sem assunto definido")}</p>
             <div class="tags">
-              <span class="tag accent">${esc(st?.name || "Turbo")}</span>
-              <span class="tag">${esc(m.format || "16:9")}</span>
+              <span class="tag hot">${esc(st?.name || "Turbo")}</span>
+              <span class="tag">${m.format === "9:16" ? "Shorts" : "Vídeo normal"}</span>
               <span class="tag">${esc(m.minutes || 8)} min</span>
-              <span class="tag">${esc((m.voice || "").replace("Neural", ""))}</span>
-              ${ch ? `<span class="tag">📺 ${esc(ch.title)}</span>` : ""}
-              ${m.autoUpload ? `<span class="tag accent">upload automático</span>` : ""}
+              ${ch ? `<span class="tag">YouTube: ${esc(ch.title)}</span>` : ""}
+              ${m.autoUpload ? `<span class="tag hot">publica sozinho</span>` : ""}
             </div>
             <div class="foot">
-              <button data-edit-mold="${esc(m.id)}">Editar</button>
-              <button class="danger" data-del-mold="${esc(m.id)}">Excluir</button>
+              <button type="button" class="small" data-action="edit-mold" data-id="${esc(m.id)}">Editar</button>
+              <button type="button" class="danger small" data-action="del-mold" data-id="${esc(m.id)}">Apagar</button>
             </div>
-          </div>`;
+          </article>`;
         })
         .join("")
-    : `<div class="empty" style="grid-column:1/-1">Crie o primeiro molde para começar a produzir.</div>`;
+    : `<div class="empty" style="grid-column:1/-1"><b>Você ainda não tem canais.</b><br />Um canal guarda o assunto, a voz e o visual dos vídeos.<br />
+        <button type="button" class="btn-primary" data-action="new-mold">Criar meu primeiro canal</button></div>`;
 
   $("#style-list").innerHTML = state.styles
-    .map((s) => {
-      const g = s.grade || {};
-      const filter = `contrast(${g.contrast ?? 1}) saturate(${g.gray ? 0 : g.saturation ?? 1}) brightness(${1 + (g.brightness ?? 0)})`;
-      const tint = s.tint ? s.tint.color : "#334155";
-      return `<div class="tile">
-        <div class="swatch" style="background:linear-gradient(135deg, ${esc(tint)}, #0f172a 70%);filter:${filter};color:${esc(s.sub?.color)};-webkit-text-stroke:1px #000">
-          ${s.sub?.upper ? "LEGENDA" : "Legenda"}
+    .map(
+      (s) => `<article class="card style">
+        ${swatch(s)}
+        <div class="body">
+          <h3>${esc(s.name)}</h3>
+          <p>${esc(s.description || "")}</p>
+          ${s.builtin ? "" : `<button type="button" class="danger small" data-action="del-style" data-id="${esc(s.id)}">Apagar</button>`}
         </div>
-        <h3>${esc(s.name)}</h3>
-        <p>${esc(s.description || "")}</p>
-        <div class="tags">
-          <span class="tag">${s.media === "video" ? "clipes" : "fotos"}</span>
-          <span class="tag">corte ${s.cut}s</span>
-          <span class="tag">${esc(s.motion)}</span>
-          ${s.builtin ? "" : `<span class="tag accent">aprendido</span>`}
-        </div>
-        ${s.builtin ? "" : `<div class="foot"><button class="danger" data-del-style="${esc(s.id)}">Excluir</button></div>`}
-      </div>`;
-    })
+      </article>`,
+    )
     .join("");
 }
 
@@ -196,58 +343,102 @@ async function ensureVoices() {
   if (!state.voices.length) state.voices = await api("/api/voices").catch(() => []);
 }
 
+const LANGS = [
+  ["pt-BR", "Português (Brasil)", "português do Brasil"],
+  ["pt-PT", "Português (Portugal)", "português de Portugal"],
+  ["es", "Espanhol", "espanhol"],
+  ["en-US", "Inglês (EUA)", "inglês"],
+];
+
 async function openMold(m = {}) {
+  if (!state.styles.length) state.styles = await api("/api/styles");
+  if (!state.channels.length) state.channels = await api("/api/channels").catch(() => []);
   await ensureVoices();
   const voices = state.voices.length ? state.voices : [{ id: "pt-BR-AntonioNeural", locale: "pt-BR", gender: "Male" }];
-  const opt = (list, val, label = (x) => x.name) => list.map((x) => `<option value="${esc(x.id)}" ${x.id === val ? "selected" : ""}>${esc(label(x))}</option>`).join("");
+  const lang = LANGS.find((l) => (m.voice || "pt-BR").startsWith(l[0])) || LANGS[0];
+  const voiceOptions = (prefix, selected) =>
+    voices
+      .filter((v) => v.locale.startsWith(prefix))
+      .map((v) => {
+        const name = v.id.split("-").pop().replace("Neural", "").replace("Multilingual", " (multilíngue)");
+        return `<option value="${esc(v.id)}" ${v.id === selected ? "selected" : ""}>${esc(name)}, voz ${v.gender === "Female" ? "feminina" : "masculina"}</option>`;
+      })
+      .join("");
   const f = $("#dlg-form");
   f.innerHTML = `
-    <h2>${m.id ? "Editar molde" : "Novo molde"}</h2>
-    <div class="two">
-      <label>Nome do molde <input name="name" required value="${esc(m.name)}" placeholder="Canal de mistérios" /></label>
-      <label>Nicho <input name="niche" value="${esc(m.niche)}" placeholder="mistérios e casos reais" /></label>
+    <h2>${m.id ? "Editar canal" : "Novo canal"}</h2>
+    <div class="grid-2">
+      <label>Nome do canal <input name="name" required value="${esc(m.name)}" placeholder="Ex.: Mistérios do Mar" /></label>
+      <label>Sobre o que são os vídeos? <input name="niche" value="${esc(m.niche)}" placeholder="Ex.: mistérios e casos reais" /></label>
     </div>
-    <div class="three">
-      <label>Idioma <input name="language" value="${esc(m.language || "português do Brasil")}" /></label>
-      <label>Tom <input name="tone" value="${esc(m.tone || "")}" placeholder="sombrio e intrigante" /></label>
-      <label>Público <input name="audience" value="${esc(m.audience || "")}" placeholder="adultos 25-45" /></label>
-    </div>
-    <div class="three">
-      <label>Formato <select name="format">
-        <option value="16:9" ${m.format !== "9:16" ? "selected" : ""}>Horizontal 16:9</option>
-        <option value="9:16" ${m.format === "9:16" ? "selected" : ""}>Shorts 9:16</option>
-      </select></label>
-      <label>Duração (min) <input name="minutes" type="number" min="0.5" step="0.5" value="${esc(m.minutes || 8)}" /></label>
-      <label>Estilo de edição <select name="styleId">${opt(state.styles, m.styleId || "turbo")}</select></label>
-    </div>
-    <div class="three">
-      <label>Voz <select name="voice">${opt(voices, m.voice || "pt-BR-AntonioNeural", (v) => `${v.id} · ${v.gender === "Female" ? "F" : "M"}`)}</select></label>
-      <label>Velocidade da voz <input name="voiceRate" value="${esc(m.voiceRate || "+5%")}" placeholder="+5%" /></label>
-      <label>Cor da thumbnail <input name="thumbColor" type="color" value="${esc(m.thumbColor || "#FFE600")}" /></label>
-    </div>
-    <div class="two">
-      <label>Chamada final / produto <input name="cta" value="${esc(m.cta || "")}" placeholder="Conheça meu e-book" /></label>
-      <label>Link do produto <input name="productLink" value="${esc(m.productLink || "")}" placeholder="https://…" /></label>
-    </div>
-    <label>Instruções extras para o roteiro <textarea name="instructions" rows="3" placeholder="Sempre terminar com uma pergunta para os comentários…">${esc(m.instructions || "")}</textarea></label>
-    <div class="two">
-      <label>Música de fundo (mp3, opcional)
-        <input type="file" id="music-file" accept="audio/*" />
-        <small id="music-name">${m.music ? "Atual: " + esc(m.music.split(/[\\/]/).pop()) : "Nenhuma"}</small>
-      </label>
-      <label>Volume da música <input name="musicVolume" type="number" min="0" max="1" step="0.02" value="${esc(m.musicVolume ?? 0.12)}" /></label>
-    </div>
-    <fieldset>
-      <legend>Postagem</legend>
-      <div class="two">
-        <label>Canal do YouTube <select name="channelId"><option value="">— nenhum —</option>${opt(state.channels.map((c) => ({ id: c.id, name: c.title })), m.channelId)}</select></label>
-        <label>Visibilidade padrão <select name="privacy">
-          ${["private", "unlisted", "public"].map((p) => `<option ${m.privacy === p ? "selected" : ""} value="${p}">${{ private: "Privado", unlisted: "Não listado", public: "Público" }[p]}</option>`).join("")}
-        </select></label>
+    <div class="grid-2">
+      <div>
+        <p class="hint">Formato</p>
+        <div class="toggle" role="radiogroup">
+          <label><input type="radio" name="format" value="16:9" ${m.format !== "9:16" ? "checked" : ""} /><span>Vídeo normal</span></label>
+          <label><input type="radio" name="format" value="9:16" ${m.format === "9:16" ? "checked" : ""} /><span>Shorts</span></label>
+        </div>
       </div>
-      <label class="check"><input type="checkbox" name="autoUpload" ${m.autoUpload ? "checked" : ""} /> Enviar automaticamente quando o vídeo ficar pronto</label>
-    </fieldset>
-    <div class="actions"><button value="cancel" formnovalidate>Cancelar</button><button class="primary" value="ok">Salvar molde</button></div>`;
+      <label>Duração
+        <select name="minutes">${[1, 3, 5, 8, 10, 15, 20].map((n) => `<option value="${n}" ${(m.minutes || 8) == n ? "selected" : ""}>${n} ${n === 1 ? "minuto" : "minutos"}</option>`).join("")}</select>
+      </label>
+    </div>
+    <div class="grid-2">
+      <label>Idioma
+        <select name="lang" id="mold-lang">${LANGS.map((l) => `<option value="${l[0]}" ${l === lang ? "selected" : ""}>${l[1]}</option>`).join("")}</select>
+      </label>
+      <label>Voz do narrador <select name="voice" id="mold-voice">${voiceOptions(lang[0], m.voice || "pt-BR-AntonioNeural")}</select></label>
+    </div>
+    <div>
+      <p class="hint">Visual da edição</p>
+      <div class="style-pick">${state.styles
+        .map((s) => `<label><input type="radio" name="styleId" value="${esc(s.id)}" ${(m.styleId || "turbo") === s.id ? "checked" : ""} />${swatch(s)}<small>${esc(s.name)}</small></label>`)
+        .join("")}</div>
+    </div>
+    <details class="more">
+      <summary>Mais opções</summary>
+      <div class="stack">
+        <div class="grid-2">
+          <label>Jeito de falar <input name="tone" value="${esc(m.tone || "")}" placeholder="Ex.: misterioso e envolvente" /></label>
+          <label>Para quem é <input name="audience" value="${esc(m.audience || "")}" placeholder="Ex.: adultos curiosos" /></label>
+        </div>
+        <div class="grid-2">
+          <label>Velocidade da voz
+            <select name="voiceRate">${[["-10%", "Mais devagar"], ["+0%", "Normal"], ["+5%", "Um pouco rápida"], ["+12%", "Rápida"]]
+              .map(([v, t]) => `<option value="${v}" ${(m.voiceRate || "+5%") === v ? "selected" : ""}>${t}</option>`).join("")}</select>
+          </label>
+          <label>Cor do texto da capa <input name="thumbColor" type="color" value="${esc(m.thumbColor || "#FFE600")}" /></label>
+        </div>
+        <div class="grid-2">
+          <label>Produto ou chamada no fim <input name="cta" value="${esc(m.cta || "")}" placeholder="Ex.: conheça meu e-book" /></label>
+          <label>Link do produto <input name="productLink" value="${esc(m.productLink || "")}" placeholder="https://…" /></label>
+        </div>
+        <label>Pedidos para o roteiro <textarea name="instructions" rows="2" placeholder="Ex.: sempre terminar com uma pergunta para os comentários">${esc(m.instructions || "")}</textarea></label>
+        <div class="grid-2">
+          <label>Música de fundo (mp3)
+            <input type="file" id="music-file" accept="audio/*" />
+            <span class="hint" id="music-name">${m.music ? "Atual: " + esc(m.music.split(/[\\/]/).pop()) : "Nenhuma"}</span>
+          </label>
+          <label>Volume da música
+            <select name="musicVolume">${[[0.06, "Baixinho"], [0.12, "Médio"], [0.2, "Alto"]].map(([v, t]) => `<option value="${v}" ${(m.musicVolume ?? 0.12) == v ? "selected" : ""}>${t}</option>`).join("")}</select>
+          </label>
+        </div>
+        <div class="grid-2">
+          <label>Canal do YouTube <select name="channelId"><option value="">Nenhum ainda</option>${state.channels
+            .map((c) => `<option value="${esc(c.id)}" ${c.id === m.channelId ? "selected" : ""}>${esc(c.title)}</option>`).join("")}</select></label>
+          <label>Quem pode ver <select name="privacy">${Object.entries(PRIVACY).map(([k, t]) => `<option value="${k}" ${(m.privacy || "private") === k ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+        </div>
+        <label class="check"><input type="checkbox" name="autoUpload" ${m.autoUpload ? "checked" : ""} /> Publicar sozinho quando o vídeo ficar pronto</label>
+      </div>
+    </details>
+    <div class="actions end">
+      <button value="cancel" formnovalidate class="ghost">Cancelar</button>
+      <button value="ok" class="btn-primary">Salvar canal</button>
+    </div>`;
+
+  $("#mold-lang").addEventListener("change", (e) => {
+    $("#mold-voice").innerHTML = voiceOptions(e.target.value, "");
+  });
   let music = m.music || "";
   $("#music-file").addEventListener("change", async (e) => {
     const file = e.target.files[0];
@@ -257,12 +448,16 @@ async function openMold(m = {}) {
     music = r.path;
     $("#music-name").textContent = "Atual: " + file.name;
   });
+
   const dlg = $("#dlg");
   dlg.returnValue = "";
   dlg.showModal();
   dlg.onclose = async () => {
     if (dlg.returnValue !== "ok") return;
     const data = Object.fromEntries(new FormData(f));
+    const l = LANGS.find((x) => x[0] === data.lang) || LANGS[0];
+    delete data.lang;
+    data.language = l[2];
     data.autoUpload = !!data.autoUpload;
     data.minutes = +data.minutes;
     data.musicVolume = +data.musicVolume;
@@ -270,8 +465,8 @@ async function openMold(m = {}) {
     if (m.id) data.id = m.id;
     try {
       await api("/api/molds", { method: "POST", body: data });
-      toast("Molde salvo.");
-      loadMolds();
+      toast("Canal salvo.");
+      route();
     } catch (err) {
       toast(err.message, true);
     }
@@ -279,183 +474,92 @@ async function openMold(m = {}) {
 }
 
 $("#new-mold").addEventListener("click", () => openMold());
-document.addEventListener("click", async (e) => {
-  const t = e.target.closest("button");
-  if (!t) return;
-  if (t.dataset.editMold) openMold(state.molds.find((m) => m.id === t.dataset.editMold));
-  if (t.dataset.delMold && confirm("Excluir este molde?")) {
-    await api(`/api/molds/${t.dataset.delMold}`, { method: "DELETE" });
-    loadMolds();
-  }
-  if (t.dataset.delStyle && confirm("Excluir este estilo?")) {
-    await api(`/api/styles/${t.dataset.delStyle}`, { method: "DELETE" });
-    loadMolds();
-  }
-});
+actions["new-mold"] = () => openMold();
+actions["edit-mold"] = (t) => openMold(state.molds.find((m) => m.id === t.dataset.id));
+actions["del-mold"] = async (t) => {
+  if (!confirm("Apagar este canal? Os vídeos já feitos continuam.")) return;
+  await api(`/api/molds/${t.dataset.id}`, { method: "DELETE" });
+  loadMolds();
+};
+actions["del-style"] = async (t) => {
+  if (!confirm("Apagar este visual?")) return;
+  await api(`/api/styles/${t.dataset.id}`, { method: "DELETE" });
+  loadMolds();
+};
 
 $("#learn-file").addEventListener("change", async (e) => {
   const file = e.target.files[0];
   e.target.value = "";
   if (!file) return;
-  const hint = prompt("Quer descrever algo do estilo? (opcional)") || "";
-  toast("Analisando o vídeo de referência… isso leva cerca de 1 minuto.");
+  const hint = prompt("Quer contar algo sobre esse visual? (pode deixar em branco)") || "";
+  toast("Analisando o vídeo. Leva mais ou menos 1 minuto.");
   try {
     const s = await api("/api/styles/learn", {
       method: "POST",
       body: file,
       headers: { "x-filename": encodeURIComponent(file.name), "x-hint": encodeURIComponent(hint) },
     });
-    toast(`Estilo aprendido: ${s.name}`);
+    toast(`Visual criado: ${s.name}`);
     loadMolds();
   } catch (err) {
     toast(err.message, true);
   }
 });
 
-// ---------- PRODUÇÃO ----------
-async function loadProduction() {
-  [state.molds, state.steps] = await Promise.all([api("/api/molds"), state.steps.length ? state.steps : api("/api/steps")]);
-  const sel = $("#produce-mold");
-  const current = sel.value;
-  sel.innerHTML = state.molds.length
-    ? state.molds.map((m) => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join("")
-    : `<option value="">Crie um molde primeiro</option>`;
-  if (current) sel.value = current;
-  const ref = state.reference;
-  $("#produce-ref").hidden = !ref;
-  if (ref) {
-    $("#produce-ref").innerHTML = `<img src="${esc(ref.thumbnail)}" alt="" /><div><small>Inspirado em</small><br /><b>${esc(ref.title)}</b><br /><small>${esc(ref.channel)}</small></div><button type="button" id="clear-ref">Remover</button>`;
-    const ta = $("#produce-form textarea");
-    if (!ta.value.trim()) ta.value = ref.title;
-  }
-  renderQueue();
-}
-
-$("#produce-form").addEventListener("click", (e) => {
-  if (e.target.id === "clear-ref") {
-    state.reference = null;
-    loadProduction();
-  }
-});
-$("#produce-form").addEventListener("submit", (e) => {
-  e.preventDefault();
-  const btn = $("button.primary", e.target);
-  busy(btn, async () => {
-    const topics = e.target.topics.value.split("\n");
-    const r = await api("/api/videos", { method: "POST", body: { moldId: e.target.moldId.value, topics, reference: state.reference } });
-    toast(`${r.length} vídeo(s) na fila.`);
-    e.target.topics.value = "";
-    state.reference = null;
-    loadProduction();
-  });
-});
-
-function stepsHtml(v) {
-  return `<div class="steps">${state.steps
-    .slice(0, 6)
-    .map((s, i) => {
-      const cls = v.status === "done" || i < v.step ? "done" : i === v.step && v.status === "running" ? "now" : "";
-      return `<span class="step ${cls}">${s}</span>`;
-    })
-    .join("")}</div>`;
-}
-
-let videosCache = [];
-async function renderQueue() {
-  videosCache = await api("/api/videos");
-  const statusLabel = { queued: "Na fila", running: "Produzindo", done: "Pronto", error: "Erro" };
-  $("#queue").innerHTML = videosCache.length
-    ? videosCache
-        .map(
-          (v) => `<div class="job">
-      <div class="poster">${v.status === "done" ? `<img src="/media/${esc(v.id)}/thumb.jpg?${v.updatedAt}" alt="" />` : esc(statusLabel[v.status])}</div>
-      <div>
-        <h3>${esc(v.title || v.topic)}</h3>
-        <div class="meta"><span>${esc(state.molds.find((m) => m.id === v.moldId)?.name || "")}</span><span>${esc(statusLabel[v.status])}</span>${v.duration ? `<span>${Math.round(v.duration / 60)}min ${Math.round(v.duration % 60)}s</span>` : ""}</div>
-        ${stepsHtml(v)}
-        <div class="progress"><i style="width:${v.progress || 0}%"></i></div>
-        ${v.error ? `<div class="err">${esc(v.error)}</div>` : ""}
-        <details><summary>Registro</summary><pre class="log">${esc((v.log || []).join("\n"))}</pre></details>
-      </div>
-      <div class="side">
-        ${v.status === "done" ? `<a class="btn primary" href="#upload">Ver / Upload</a>` : ""}
-        ${v.status === "error" ? `<button data-retry="${esc(v.id)}">Tentar de novo</button>` : ""}
-        ${v.status !== "running" ? `<button class="danger" data-del-video="${esc(v.id)}">Excluir</button>` : ""}
-      </div>
-    </div>`,
-        )
-        .join("")
-    : `<div class="empty">Nenhum vídeo na fila.</div>`;
-}
-
-document.addEventListener("click", async (e) => {
-  const t = e.target.closest("button");
-  if (!t) return;
-  if (t.dataset.retry) {
-    await api(`/api/videos/${t.dataset.retry}/retry`, { method: "POST" });
-    renderQueue();
-  }
-  if (t.dataset.delVideo && confirm("Excluir este vídeo e os arquivos dele?")) {
-    await busy(t, () => api(`/api/videos/${t.dataset.delVideo}`, { method: "DELETE" }));
-    renderQueue();
-    if (location.hash === "#upload") loadUploads();
-  }
-});
-
-// atualiza a fila enquanto algo estiver sendo produzido
-setInterval(() => {
-  if (location.hash === "#producao" && videosCache.some((v) => v.status === "running" || v.status === "queued")) renderQueue();
-}, 2500);
-
-// ---------- UPLOAD ----------
+// ---------- PUBLICAR ----------
 async function loadUploads() {
   [state.molds, state.channels] = await Promise.all([api("/api/molds"), api("/api/channels")]);
   const list = (await api("/api/videos")).filter((v) => v.status === "done");
-  $("#upload-list").innerHTML = list.length
-    ? list
-        .map((v) => {
-          const mold = state.molds.find((m) => m.id === v.moldId);
-          const up = v.upload || {};
-          const st =
-            up.status === "uploaded"
-              ? `<span class="status ok">Enviado ✓ <a href="${esc(up.url)}" target="_blank" rel="noopener">${esc(up.url)}</a></span>${up.thumbError ? `<div class="err">Thumbnail não aceita: ${esc(up.thumbError)}</div>` : ""}`
-              : up.status === "uploading"
-                ? `<span class="status">Enviando…</span>`
-                : up.status === "error"
-                  ? `<span class="status bad">Falhou: ${esc(up.error)}</span>`
-                  : `<span class="status">Ainda não enviado</span>`;
-          return `<div class="up">
+  if (!list.length) {
+    $("#upload-list").innerHTML = `<div class="empty"><b>Nenhum vídeo pronto ainda.</b><br />Os vídeos aparecem aqui quando terminam.<br /><a class="btn-primary" href="#inicio">Fazer um vídeo</a></div>`;
+    return;
+  }
+  const noChannel = !state.channels.length;
+  $("#upload-list").innerHTML =
+    (noChannel
+      ? `<div class="notice">Para publicar, conecte seu canal do YouTube. <a href="/api/auth/youtube">Conectar agora</a> (precisa das chaves do YouTube em <a href="#ajustes">Ajustes</a>).</div>`
+      : "") +
+    list
+      .map((v) => {
+        const mold = state.molds.find((m) => m.id === v.moldId);
+        const up = v.upload || {};
+        const st =
+          up.status === "uploaded"
+            ? `<p class="status ok">Publicado: <a href="${esc(up.url)}" target="_blank" rel="noopener">${esc(up.url)}</a></p>${up.thumbError ? `<p class="err">A capa não foi aceita pelo YouTube: ${esc(up.thumbError)}</p>` : ""}`
+            : up.status === "uploading"
+              ? `<p class="status run">Enviando…</p>`
+              : up.status === "error"
+                ? `<p class="status bad">Não deu certo: ${esc(up.error)}</p>`
+                : `<p class="status run">Pronto para publicar</p>`;
+        return `<article class="pub">
           <div>
             <video src="/media/${esc(v.id)}/final.mp4" controls preload="metadata"></video>
-            <img class="th" src="/media/${esc(v.id)}/thumb.jpg?${v.updatedAt}" alt="Thumbnail" />
-            <div class="row gap" style="margin-top:8px">
-              <a class="btn" href="/media/${esc(v.id)}/final.mp4" download>Baixar vídeo</a>
-              <a class="btn" href="/media/${esc(v.id)}/thumb.jpg" download>Baixar thumb</a>
+            <img class="th" src="/media/${esc(v.id)}/thumb.jpg?${v.updatedAt}" alt="Capa" />
+            <div class="actions" style="margin-top:12px">
+              <a class="btn-secondary small" href="/media/${esc(v.id)}/final.mp4" download>Baixar vídeo</a>
+              <a class="btn-secondary small" href="/media/${esc(v.id)}/thumb.jpg" download>Baixar capa</a>
             </div>
           </div>
-          <form data-up-form="${esc(v.id)}">
+          <form data-id="${esc(v.id)}">
             ${st}
             <label>Título <input name="title" maxlength="100" value="${esc(v.seo.title)}" /></label>
             <label>Descrição <textarea name="description" rows="7">${esc(v.seo.description)}</textarea></label>
-            <label>Tags <small>separadas por vírgula</small><input name="tags" value="${esc((v.seo.tags || []).join(", "))}" /></label>
-            <div class="inline">
-              <label>Canal <select name="channelId">
-                ${state.channels.length ? state.channels.map((c) => `<option value="${esc(c.id)}" ${c.id === (up.channelId || mold?.channelId) ? "selected" : ""}>${esc(c.title)}</option>`).join("") : `<option value="">Conecte um canal no Painel</option>`}
-              </select></label>
-              <label>Visibilidade <select name="privacy">
-                ${["private", "unlisted", "public"].map((p) => `<option value="${p}" ${(mold?.privacy || "private") === p ? "selected" : ""}>${{ private: "Privado", unlisted: "Não listado", public: "Público" }[p]}</option>`).join("")}
-              </select></label>
-              <label>Agendar <small>(opcional)</small><input type="datetime-local" name="publishAt" /></label>
+            <label>Tags <span class="hint">separadas por vírgula</span><input name="tags" value="${esc((v.seo.tags || []).join(", "))}" /></label>
+            <div class="grid-3">
+              <label>Canal <select name="channelId">${noChannel
+                ? `<option value="">Nenhum conectado</option>`
+                : state.channels.map((c) => `<option value="${esc(c.id)}" ${c.id === (up.channelId || mold?.channelId) ? "selected" : ""}>${esc(c.title)}</option>`).join("")}</select></label>
+              <label>Quem pode ver <select name="privacy">${Object.entries(PRIVACY).map(([k, t]) => `<option value="${k}" ${(mold?.privacy || "private") === k ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+              <label>Agendar <span class="hint">opcional</span><input type="datetime-local" name="publishAt" /></label>
             </div>
-            <div class="actions">
-              <button type="button" data-save-seo="${esc(v.id)}">Salvar textos</button>
-              <button class="primary big" data-upload="${esc(v.id)}" ${up.status === "uploading" ? "disabled" : ""}>Upload</button>
+            <div class="actions end">
+              <button type="button" data-action="save-seo" data-id="${esc(v.id)}">Salvar textos</button>
+              <button type="button" class="btn-primary btn-big" data-action="upload" data-id="${esc(v.id)}" ${up.status === "uploading" || noChannel ? "disabled" : ""}>Publicar no YouTube</button>
             </div>
           </form>
-        </div>`;
-        })
-        .join("")
-    : `<div class="empty">Nenhum vídeo pronto ainda. Produza um na aba Produção.</div>`;
+        </article>`;
+      })
+      .join("");
 }
 
 function seoFrom(form) {
@@ -465,51 +569,44 @@ function seoFrom(form) {
     tags: form.tags.value.split(",").map((t) => t.trim()).filter(Boolean),
   };
 }
-document.addEventListener("click", async (e) => {
-  const t = e.target.closest("button");
-  if (!t) return;
-  if (t.dataset.saveSeo) {
-    const form = t.closest("form");
-    await busy(t, () => api(`/api/videos/${t.dataset.saveSeo}/seo`, { method: "PUT", body: seoFrom(form) }));
-    toast("Textos salvos.");
-  }
-  if (t.dataset.upload) {
-    e.preventDefault();
-    const form = t.closest("form");
-    if (!form.channelId.value) return toast("Conecte um canal na aba Painel primeiro.", true);
-    await busy(t, async () => {
-      await api(`/api/videos/${t.dataset.upload}/seo`, { method: "PUT", body: seoFrom(form) });
-      toast("Enviando para o YouTube…");
-      await api(`/api/videos/${t.dataset.upload}/upload`, {
-        method: "POST",
-        body: {
-          channelId: form.channelId.value,
-          privacy: form.privacy.value,
-          publishAt: form.publishAt.value ? new Date(form.publishAt.value).toISOString() : undefined,
-        },
-      });
-      toast("Vídeo enviado!");
+actions["save-seo"] = async (t) => {
+  await busy(t, () => api(`/api/videos/${t.dataset.id}/seo`, { method: "PUT", body: seoFrom(t.closest("form")) }));
+  toast("Textos salvos.");
+};
+actions.upload = async (t) => {
+  const form = t.closest("form");
+  await busy(t, async () => {
+    await api(`/api/videos/${t.dataset.id}/seo`, { method: "PUT", body: seoFrom(form) });
+    toast("Publicando no YouTube…");
+    await api(`/api/videos/${t.dataset.id}/upload`, {
+      method: "POST",
+      body: {
+        channelId: form.channelId.value,
+        privacy: form.privacy.value,
+        publishAt: form.publishAt.value ? new Date(form.publishAt.value).toISOString() : undefined,
+      },
     });
-    loadUploads();
-  }
-});
+    toast("Publicado no YouTube.");
+  });
+  loadUploads();
+};
 
-// ---------- PAINEL ----------
-function sparkline(rows, key, color = "#ffb020") {
+// ---------- RESULTADOS ----------
+function sparkline(rows, key) {
   if (!rows.length) return "";
   const vals = rows.map((r) => +r[key] || 0);
   const max = Math.max(...vals, 1);
-  const w = 600, h = 110;
-  const pts = vals.map((v, i) => `${(i / Math.max(vals.length - 1, 1)) * w},${h - (v / max) * (h - 10) - 4}`).join(" ");
+  const w = 600, h = 120;
+  const pts = vals.map((v, i) => `${(i / Math.max(vals.length - 1, 1)) * w},${h - (v / max) * (h - 12) - 6}`).join(" ");
   return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" role="img" aria-label="Views por dia">
-    <polyline points="0,${h} ${pts} ${w},${h}" fill="${color}22" stroke="none" />
-    <polyline points="${pts}" fill="none" stroke="${color}" stroke-width="2.5" vector-effect="non-scaling-stroke" />
+    <polyline points="0,${h} ${pts} ${w},${h}" fill="rgba(255,230,0,.15)" stroke="none" />
+    <polyline points="${pts}" fill="none" stroke="#ffe600" stroke-width="3" vector-effect="non-scaling-stroke" />
   </svg>`;
 }
 
 async function loadDashboard(refresh = false) {
   const days = $("#dash-days").value;
-  $("#dash").innerHTML = `<div class="empty">Carregando métricas…</div>`;
+  $("#dash").innerHTML = `<div class="empty">Carregando os números…</div>`;
   let data;
   try {
     data = await api(`/api/dashboard?days=${days}${refresh ? "&refresh=1" : ""}`);
@@ -520,93 +617,124 @@ async function loadDashboard(refresh = false) {
   const sum = (k) => data.reduce((a, c) => a + (+c.period?.[k] || 0), 0);
   const manual = (k) => data.reduce((a, c) => a + (+c.manual?.[k] || 0), 0);
   $("#dash-totals").innerHTML = data.length
-    ? `
-    <div class="kpi"><b>${data.length}</b><span>canais</span></div>
-    <div class="kpi"><b>${num(data.reduce((a, c) => a + (c.subscribers || 0), 0))}</b><span>inscritos no total</span></div>
-    <div class="kpi"><b>${num(sum("views"))}</b><span>views em ${days} dias</span></div>
-    <div class="kpi"><b>${money(sum("estimatedRevenue"))}</b><span>AdSense estimado</span></div>
-    <div class="kpi"><b>${money(manual("sales"), "BRL")}</b><span>vendas</span></div>
-    <div class="kpi"><b>${money(manual("partnerships"), "BRL")}</b><span>parcerias</span></div>`
+    ? `<div class="kpi"><b>${num(sum("views"))}</b><span>views no período</span></div>
+       <div class="kpi"><b>${num(data.reduce((a, c) => a + (c.subscribers || 0), 0))}</b><span>inscritos somando os canais</span></div>
+       <div class="kpi"><b>${money(sum("estimatedRevenue"))}</b><span>AdSense estimado</span></div>
+       <div class="kpi"><b>${money(manual("sales") + manual("partnerships"), "BRL")}</b><span>vendas e parcerias</span></div>`
     : "";
   $("#dash").innerHTML = data.length
     ? data
         .map(
-          (c) => `<div class="chan">
+          (c) => `<article class="chan">
       <header>
         ${c.thumbnail ? `<img src="${esc(c.thumbnail)}" alt="" />` : ""}
-        <div><h3>${esc(c.title)}</h3><small>${c.produced || 0} vídeos enviados pelo app</small></div>
-        <button class="danger" style="margin-left:auto" data-del-chan="${esc(c.id)}">Desconectar</button>
+        <div class="grow"><h3>${esc(c.title)}</h3><p class="hint">${c.produced || 0} vídeos publicados pelo app</p></div>
+        <button type="button" class="danger small" data-action="del-chan" data-id="${esc(c.id)}">Desconectar</button>
       </header>
       <div class="kpis">
-        <div><b>${num(c.subscribers)}</b><span>inscritos</span></div>
-        <div><b>${num(c.period?.views)}</b><span>views (${days}d)</span></div>
-        <div><b>${num(Math.round((c.period?.estimatedMinutesWatched || 0) / 60))}h</b><span>horas assistidas</span></div>
-        <div><b>+${num((c.period?.subscribersGained || 0) - (c.period?.subscribersLost || 0))}</b><span>inscritos (${days}d)</span></div>
-        <div><b>${c.period?.estimatedRevenue != null ? money(c.period.estimatedRevenue) : "—"}</b><span>AdSense</span></div>
-        <div><b>${num(c.totalViews)}</b><span>views totais</span></div>
+        <div class="kpi"><b>${num(c.subscribers)}</b><span>inscritos</span></div>
+        <div class="kpi"><b>${num(c.period?.views)}</b><span>views no período</span></div>
+        <div class="kpi"><b>${num(Math.round((c.period?.estimatedMinutesWatched || 0) / 60))}h</b><span>horas assistidas</span></div>
+        <div class="kpi"><b>${c.period?.estimatedRevenue != null ? money(c.period.estimatedRevenue) : "—"}</b><span>AdSense</span></div>
       </div>
       <div class="chart">${sparkline(c.daily || [], "views")}</div>
       <form class="manual" data-manual="${esc(c.id)}">
         <label>Vendas (R$) <input name="sales" type="number" step="0.01" value="${esc(c.manual?.sales || 0)}" /></label>
         <label>Parcerias (R$) <input name="partnerships" type="number" step="0.01" value="${esc(c.manual?.partnerships || 0)}" /></label>
-        <button>Salvar</button>
+        <button type="submit">Salvar valores</button>
       </form>
-      ${(c.errors || []).map((e) => `<div class="err">${esc(e)}</div>`).join("")}
-    </div>`,
+      ${(c.errors || []).map((e) => `<p class="err">${esc(e)}</p>`).join("")}
+    </article>`,
         )
         .join("")
-    : `<div class="empty">Nenhum canal conectado. Clique em “Conectar canal” (precisa do OAuth configurado).</div>`;
+    : `<div class="empty"><b>Nenhum canal do YouTube conectado.</b><br />Clique em Conectar canal do YouTube. Antes, coloque as chaves do YouTube em <a href="#ajustes">Ajustes</a>.</div>`;
 }
-
 $("#dash-refresh").addEventListener("click", () => loadDashboard(true));
 $("#dash-days").addEventListener("change", () => loadDashboard());
 document.addEventListener("submit", async (e) => {
   const id = e.target.dataset.manual;
   if (!id) return;
   e.preventDefault();
-  await api(`/api/channels/${id}/manual`, {
-    method: "PUT",
-    body: { sales: +e.target.sales.value, partnerships: +e.target.partnerships.value },
-  });
+  await api(`/api/channels/${id}/manual`, { method: "PUT", body: { sales: +e.target.sales.value, partnerships: +e.target.partnerships.value } });
   toast("Valores salvos.");
   loadDashboard();
 });
-document.addEventListener("click", async (e) => {
-  const t = e.target.closest("button");
-  if (t?.dataset.delChan && confirm("Desconectar este canal do app?")) {
-    await api(`/api/channels/${t.dataset.delChan}`, { method: "DELETE" });
-    loadDashboard();
-  }
-});
+actions["del-chan"] = async (t) => {
+  if (!confirm("Desconectar este canal do app? Nada muda no YouTube.")) return;
+  await api(`/api/channels/${t.dataset.id}`, { method: "DELETE" });
+  loadDashboard();
+};
 
-// ---------- CONFIG ----------
+// ---------- AJUSTES ----------
+let settingsCache = {};
 async function loadSettings() {
-  const s = await api("/api/settings");
+  const [s, status] = await Promise.all([api("/api/settings"), api("/api/status")]);
+  settingsCache = s;
   const f = $("#settings-form");
-  for (const el of f.elements) if (el.name) el.value = s[el.name] || "";
+  for (const el of f.elements) {
+    if (!el.name) continue;
+    if (el.type === "radio") el.checked = el.value === status.brain;
+    else el.value = s[el.name] || "";
+  }
   $("#redirect-uri").textContent = s.redirectUri;
+  showBrain();
 }
+
+function showBrain() {
+  const brain = $("#settings-form").aiProvider.value;
+  $("#brain-claude").hidden = brain !== "claude";
+  $("#brain-opencode").hidden = brain !== "opencode";
+  if (brain === "opencode") loadOpenCode();
+}
+$$("#settings-form input[name=aiProvider]").forEach((r) => r.addEventListener("change", showBrain));
+
+async function loadOpenCode() {
+  const box = $("#brain-opencode");
+  box.innerHTML = `<p class="hint">Procurando o OpenCode neste computador…</p>`;
+  const oc = await api("/api/opencode").catch((e) => ({ installed: false, error: e.message }));
+  if (!oc.installed) {
+    box.innerHTML = `<div class="notice bad"><b>OpenCode não encontrado.</b> Instale grátis em <a href="https://opencode.ai" target="_blank" rel="noopener">opencode.ai</a>, abra uma vez para entrar, e depois clique em Procurar de novo.</div>
+      <div><button type="button" class="small" data-action="recheck-opencode">Procurar de novo</button></div>`;
+    return;
+  }
+  const current = settingsCache.opencodeModel || "";
+  const free = oc.models.filter((m) => m.free);
+  const paid = oc.models.filter((m) => !m.free);
+  box.innerHTML = `<div class="notice ok">OpenCode encontrado.</div>
+    <label>Modelo
+      <select name="opencodeModel">
+        <option value="">O que estiver como padrão no OpenCode</option>
+        ${free.length ? `<optgroup label="Grátis">${free.map((m) => `<option value="${esc(m.id)}" ${m.id === current ? "selected" : ""}>${esc(m.id.replace("opencode/", ""))}</option>`).join("")}</optgroup>` : ""}
+        ${paid.length ? `<optgroup label="Outros (podem cobrar)">${paid.map((m) => `<option value="${esc(m.id)}" ${m.id === current ? "selected" : ""}>${esc(m.id)}</option>`).join("")}</optgroup>` : ""}
+      </select>
+    </label>
+    <p class="hint">Os modelos grátis do OpenCode mudam de tempos em tempos. Se um parar de funcionar, escolha outro da lista.</p>
+    ${oc.error ? `<p class="err">${esc(oc.error)}</p>` : ""}`;
+}
+actions["recheck-opencode"] = () => loadOpenCode();
+
 $("#settings-form").addEventListener("submit", (e) => {
   e.preventDefault();
-  busy($("button", e.target), async () => {
+  busy($("button[type=submit]", e.target), async () => {
     await api("/api/settings", { method: "POST", body: Object.fromEntries(new FormData(e.target)) });
-    toast("Configurações salvas.");
+    toast("Ajustes salvos.");
     loadSettings();
   });
 });
 
+// ---------- sair ----------
 $("#quit").addEventListener("click", async () => {
-  if (!confirm("Fechar o Faro Studio? Vídeos em produção param e continuam quando você abrir de novo.")) return;
+  if (!confirm("Fechar o Faro Studio? Vídeos sendo feitos param e continuam quando você abrir de novo.")) return;
   await api("/api/quit", { method: "POST" }).catch(() => {});
-  document.body.innerHTML = `<main><div class="empty">O Faro Studio foi fechado. Pode fechar esta janela.</div></main>`;
+  document.body.innerHTML = `<main><div class="empty"><b>O Faro Studio foi fechado.</b><br />Pode fechar esta janela.</div></main>`;
 });
 
 const loaders = {
+  inicio: loadHome,
   ideias: loadIdeas,
-  moldes: loadMolds,
-  producao: loadProduction,
-  upload: loadUploads,
-  painel: () => loadDashboard(),
-  config: loadSettings,
+  canais: loadMolds,
+  publicar: loadUploads,
+  resultados: () => loadDashboard(),
+  ajustes: loadSettings,
 };
 route();
