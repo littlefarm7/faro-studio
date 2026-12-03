@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Faro Studio</title>
+  <link rel="stylesheet" href="app.css" />
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="#ideias"><span class="dot"></span>faro<em>studio</em></a>
+    <nav id="tabs">
+      <a href="#ideias">Ideias</a>
+      <a href="#moldes">Moldes</a>
+      <a href="#producao">Produção</a>
+      <a href="#upload">Upload</a>
+      <a href="#painel">Painel</a>
+      <a href="#config" class="gear" title="Configurações">Configurações</a>
+    </nav>
+  </header>
+
+  <main>
+    <!-- IDEIAS -->
+    <section id="view-ideias" class="view">
+      <div class="head">
+        <h1>Caçada de ideias</h1>
+        <p>Digite um nicho. Mostramos os vídeos que mais passaram da média do próprio canal.</p>
+      </div>
+      <form id="hunt-form" class="bar">
+        <input name="niche" placeholder="Ex.: mistérios do oceano, finanças pessoais, curiosidades da história" required />
+        <select name="days">
+          <option value="7">7 dias</option>
+          <option value="30" selected>30 dias</option>
+          <option value="90">90 dias</option>
+          <option value="365">1 ano</option>
+        </select>
+        <select name="duration">
+          <option value="any">Qualquer duração</option>
+          <option value="short">Curtos (&lt;4min)</option>
+          <option value="medium">Médios (4–20min)</option>
+          <option value="long">Longos (&gt;20min)</option>
+        </select>
+        <select name="region">
+          <option value="">Qualquer país</option>
+          <option value="BR" selected>Brasil</option>
+          <option value="PT">Portugal</option>
+          <option value="US">EUA</option>
+          <option value="ES">Espanha</option>
+          <option value="MX">México</option>
+        </select>
+        <button class="primary">Caçar</button>
+      </form>
+      <div class="sub-tabs">
+        <button data-ideas="results" class="on">Resultados</button>
+        <button data-ideas="saved">Salvas <span id="saved-count"></span></button>
+      </div>
+      <div id="hunt-results" class="grid ideas"></div>
+      <div id="hunt-more" class="center"></div>
+    </section>
+
+    <!-- MOLDES -->
+    <section id="view-moldes" class="view">
+      <div class="head row">
+        <div>
+          <h1>Moldes</h1>
+          <p>Cada canal tem um molde: nicho, tom, voz, estilo de edição e produto.</p>
+        </div>
+        <button class="primary" id="new-mold">+ Novo molde</button>
+      </div>
+      <div id="mold-list" class="grid molds"></div>
+
+      <div class="head row" style="margin-top:48px">
+        <div>
+          <h2>Estilos de edição</h2>
+          <p>Os prontos ficam abaixo. Para criar um novo, envie um vídeo de referência e ele aprende o estilo.</p>
+        </div>
+        <label class="btn">
+          Aprender de um vídeo
+          <input type="file" id="learn-file" accept="video/*" hidden />
+        </label>
+      </div>
+      <div id="style-list" class="grid styles"></div>
+    </section>
+
+    <!-- PRODUÇÃO -->
+    <section id="view-producao" class="view">
+      <div class="head">
+        <h1>Produção</h1>
+        <p>Escolha o molde, escreva os temas (um por linha) e clique em Produzir. Roteiro, voz, edição, thumbnail e SEO saem prontos.</p>
+      </div>
+      <form id="produce-form" class="card produce">
+        <label>Molde
+          <select name="moldId" id="produce-mold" required></select>
+        </label>
+        <label>Temas <small>um por linha: cada linha vira um vídeo</small>
+          <textarea name="topics" rows="4" placeholder="A cidade que sumiu do mapa em uma noite&#10;O mistério do navio fantasma de 1872"></textarea>
+        </label>
+        <div id="produce-ref" class="ref" hidden></div>
+        <div class="actions"><button class="primary big">Produzir</button></div>
+      </form>
+      <h2>Fila</h2>
+      <div id="queue" class="list"></div>
+    </section>
+
+    <!-- UPLOAD -->
+    <section id="view-upload" class="view">
+      <div class="head">
+        <h1>Upload</h1>
+        <p>Título, thumbnail, descrição e tags já vêm prontos. Revise e clique em Upload.</p>
+      </div>
+      <div id="upload-list" class="list"></div>
+    </section>
+
+    <!-- PAINEL -->
+    <section id="view-painel" class="view">
+      <div class="head row">
+        <div>
+          <h1>Painel</h1>
+          <p>Views, inscritos, AdSense, vendas e parcerias de cada canal.</p>
+        </div>
+        <div class="row gap">
+          <select id="dash-days">
+            <option value="7">7 dias</option>
+            <option value="28" selected>28 dias</option>
+            <option value="90">90 dias</option>
+          </select>
+          <button id="dash-refresh">Atualizar</button>
+          <a class="btn primary" href="/api/auth/youtube">+ Conectar canal</a>
+        </div>
+      </div>
+      <div id="dash-totals" class="totals"></div>
+      <div id="dash" class="list"></div>
+    </section>
+
+    <!-- CONFIG -->
+    <section id="view-config" class="view">
+      <div class="head">
+        <h1>Configurações</h1>
+        <p>As chaves ficam só neste computador, em <code>data/settings.json</code>.</p>
+      </div>
+      <form id="settings-form" class="card settings">
+        <fieldset>
+          <legend>Claude (roteiro, SEO, aprender estilos)</legend>
+          <label>Chave da API Anthropic <input name="anthropicKey" autocomplete="off" placeholder="sk-ant-…" /></label>
+          <label>Modelo <input name="claudeModel" placeholder="claude-opus-5-5" /></label>
+        </fieldset>
+        <fieldset>
+          <legend>YouTube</legend>
+          <label>Chave da YouTube Data API v3 (caçada de ideias) <input name="youtubeKey" autocomplete="off" /></label>
+          <label>OAuth Client ID (upload e painel) <input name="googleClientId" autocomplete="off" /></label>
+          <label>OAuth Client Secret <input name="googleClientSecret" autocomplete="off" /></label>
+          <p class="hint">URI de redirecionamento autorizado no Google Cloud: <code id="redirect-uri"></code></p>
+        </fieldset>
+        <fieldset>
+          <legend>Imagens e vídeos de banco</legend>
+          <label>Chave da API Pexels (grátis) <input name="pexelsKey" autocomplete="off" /></label>
+          <p class="hint">Sem essa chave, os vídeos usam fundos em degradê.</p>
+        </fieldset>
+        <fieldset>
+          <legend>Fontes (opcional)</legend>
+          <label>Fonte das legendas (.ttf) <input name="fontPath" placeholder="C:/Windows/Fonts/arialbd.ttf" /></label>
+          <label>Fonte da thumbnail (.ttf) <input name="thumbFontPath" placeholder="C:/Windows/Fonts/impact.ttf" /></label>
+        </fieldset>
+        <div class="actions"><button class="primary">Salvar</button></div>
+      </form>
+    </section>
+  </main>
+
+  <dialog id="dlg"><form method="dialog" id="dlg-form"></form></dialog>
+  <div id="toast"></div>
+  <script src="app.js" type="module"></script>
+</body>
+</html>
