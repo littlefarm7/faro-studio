@@ -186,7 +186,9 @@ jobs:
           </dict></plist>
           EOF
           codesign --force --deep -s - "$APP"
-          hdiutil create -volname "Faro Studio" -srcfolder "$APP" -ov -format UDZO "dist/faro-studio-${{ matrix.name }}.dmg"
+          # tamanho explícito: o cálculo automático do hdiutil falha com binários grandes
+          SIZE_MB=$(( $(du -sm "$APP" | cut -f1) + 64 ))
+          hdiutil create -volname "Faro Studio" -srcfolder "$APP" -fs HFS+ -size "${SIZE_MB}m" -ov -format UDZO "dist/faro-studio-${{ matrix.name }}.dmg"
           rm -rf "$APP"
           ls -la dist
 
