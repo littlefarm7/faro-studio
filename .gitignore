@@ -1,2 +1,6 @@
-node_modules/
+/target/
+/vendor/
+/dist/
 data/
+faro-data/
+node_modules/

@@ -1,0 +1,212 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows-x64, os: windows-latest, target: x86_64-pc-windows-msvc, native: true }
+          - { name: linux-x64, os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, native: true }
+          - { name: macos-arm64, os: macos-14, target: aarch64-apple-darwin, native: true, ffarch: arm64 }
+          - { name: macos-x64, os: macos-14, target: x86_64-apple-darwin, native: false, ffarch: amd64 }
+    env:
+      BIN_DIR: target/${{ matrix.target }}/release
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      # ---------- FFmpeg e fontes embutidos no binário ----------
+      - name: Baixar FFmpeg (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip -OutFile ff.zip
+          Expand-Archive ff.zip ff
+          New-Item -ItemType Directory vendor -Force | Out-Null
+          Copy-Item (Get-ChildItem ff -Recurse -Filter ffmpeg.exe | Select-Object -First 1).FullName vendor/ffmpeg.exe
+          & vendor/ffmpeg.exe -hide_banner -version | Select-Object -First 1
+
+      - name: Baixar FFmpeg e fontes (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p vendor/fonts ff
+          if curl -fsSL -o ff.tar.xz https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz; then
+            tar -xJf ff.tar.xz -C ff --strip-components=1
+          else
+            curl -fsSL -o ff.tar.xz https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz
+            tar -xJf ff.tar.xz -C ff --strip-components=2 --wildcards '*/bin/ffmpeg'
+          fi
+          cp ff/ffmpeg vendor/ffmpeg && chmod +x vendor/ffmpeg
+          vendor/ffmpeg -hide_banner -version | head -1
+          sudo apt-get update -qq && sudo apt-get install -y -qq fonts-dejavu-core
+          cp /usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf vendor/fonts/body.ttf
+          cp /usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf vendor/fonts/thumb.ttf
+
+      - name: Baixar FFmpeg (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p vendor ff
+          if curl -fsSL -o ff.zip "https://ffmpeg.martin-riedl.de/redirect/latest/macos/${{ matrix.ffarch }}/release/ffmpeg.zip" \
+             && unzip -o -q ff.zip -d ff && [ -f ff/ffmpeg ]; then
+            cp ff/ffmpeg vendor/ffmpeg && chmod +x vendor/ffmpeg && file vendor/ffmpeg
+          else
+            echo "::warning::FFmpeg para macOS ${{ matrix.ffarch }} não baixou; o app vai usar o FFmpeg do sistema (brew install ffmpeg)."
+            rm -rf vendor/ffmpeg
+          fi
+
+      # ---------- compilar e testar ----------
+      - name: Compilar
+        run: cargo build --release --locked --target ${{ matrix.target }}
+
+      - name: Testes
+        if: matrix.native
+        run: cargo test --release --locked --target ${{ matrix.target }}
+
+      - name: Autoteste (vídeo de verdade) - Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:FARO_DATA = "$env:RUNNER_TEMP\faro"
+          $exe = "$env:BIN_DIR\faro-studio.exe"
+          $p = Start-Process $exe -ArgumentList "--selftest" -Wait -PassThru -NoNewWindow -RedirectStandardOutput out.txt -RedirectStandardError err.txt
+          Get-Content out.txt, err.txt
+          if ($p.ExitCode -ne 0 -or -not (Select-String -Path out.txt -Pattern "SELFTEST OK" -Quiet)) { exit 1 }
+          $env:FARO_NO_BROWSER = "1"
+          $srv = Start-Process $exe -PassThru
+          Start-Sleep 4
+          $styles = Invoke-RestMethod http://127.0.0.1:4545/api/styles
+          "estilos: $($styles.Count)"
+          $html = (Invoke-WebRequest -UseBasicParsing http://127.0.0.1:4545/).Content
+          if ($styles.Count -lt 12 -or $html -notmatch "faro") { exit 1 }
+          Invoke-RestMethod -Method Post http://127.0.0.1:4545/api/quit | Out-Null
+          Start-Sleep 1
+          if (-not $srv.HasExited) { Stop-Process $srv }
+
+      - name: Autoteste (vídeo de verdade) - Linux/macOS
+        if: runner.os != 'Windows' && matrix.native
+        run: |
+          export FARO_DATA="$RUNNER_TEMP/faro"
+          "$BIN_DIR/faro-studio" --selftest | tee out.txt
+          grep -q "SELFTEST OK" out.txt
+          FARO_NO_BROWSER=1 "$BIN_DIR/faro-studio" &
+          sleep 4
+          curl -fsS http://127.0.0.1:4545/api/styles | head -c 200; echo
+          curl -fsS http://127.0.0.1:4545/ | grep -q faro
+          curl -fsS -X POST http://127.0.0.1:4545/api/quit
+
+      # ---------- empacotar ----------
+      - name: Empacotar (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory dist -Force | Out-Null
+          Copy-Item "$env:BIN_DIR\faro-studio.exe" dist/faro-studio-windows-x64.exe
+
+      - name: Empacotar (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          BIN="$BIN_DIR/faro-studio"
+          mkdir -p dist
+          tar -czf dist/faro-studio-linux-x64.tar.gz -C "$BIN_DIR" faro-studio
+
+          # AppImage
+          mkdir -p AppDir/usr/bin
+          cp "$BIN" AppDir/usr/bin/
+          cp assets/faro-studio.desktop assets/faro-studio.svg AppDir/
+          printf '#!/bin/sh\nHERE="$(dirname "$(readlink -f "$0")")"\nexec "$HERE/usr/bin/faro-studio" "$@"\n' > AppDir/AppRun
+          chmod +x AppDir/AppRun
+          curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x appimagetool
+          ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 ./appimagetool AppDir dist/faro-studio-linux-x86_64.AppImage
+
+          # .deb
+          mkdir -p pkg/DEBIAN pkg/usr/bin pkg/usr/share/applications pkg/usr/share/icons/hicolor/scalable/apps
+          cp "$BIN" pkg/usr/bin/
+          cp assets/faro-studio.desktop pkg/usr/share/applications/
+          cp assets/faro-studio.svg pkg/usr/share/icons/hicolor/scalable/apps/
+          cat > pkg/DEBIAN/control <<EOF
+          Package: faro-studio
+          Version: ${VERSION}
+          Architecture: amd64
+          Maintainer: littlefarm7 <littlefarm7@users.noreply.github.com>
+          Description: App para canais dark do YouTube
+           Caça ideias, guarda moldes por canal, produz o vídeo completo, envia e mostra métricas.
+          EOF
+          sed -i 's/^          //' pkg/DEBIAN/control
+          dpkg-deb --build --root-owner-group pkg "dist/faro-studio_${VERSION}_amd64.deb"
+
+          # o AppImage também passa no autoteste
+          APPIMAGE_EXTRACT_AND_RUN=1 FARO_DATA="$RUNNER_TEMP/faro-appimage" dist/faro-studio-linux-x86_64.AppImage --selftest | tail -3
+          ls -la dist
+
+      - name: Empacotar (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          APP="dist/Faro Studio.app"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          cp "$BIN_DIR/faro-studio" "$APP/Contents/MacOS/"
+          cat > "$APP/Contents/Info.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>CFBundleName</key><string>Faro Studio</string>
+            <key>CFBundleDisplayName</key><string>Faro Studio</string>
+            <key>CFBundleIdentifier</key><string>io.github.littlefarm7.farostudio</string>
+            <key>CFBundleExecutable</key><string>faro-studio</string>
+            <key>CFBundleVersion</key><string>${VERSION}</string>
+            <key>CFBundleShortVersionString</key><string>${VERSION}</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>LSMinimumSystemVersion</key><string>11.0</string>
+          </dict></plist>
+          EOF
+          codesign --force --deep -s - "$APP"
+          hdiutil create -volname "Faro Studio" -srcfolder "$APP" -ov -format UDZO "dist/faro-studio-${{ matrix.name }}.dmg"
+          rm -rf "$APP"
+          ls -la dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: faro-studio-${{ matrix.name }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publicar release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -la dist
+          gh release create "$GITHUB_REF_NAME" dist/* --title "Faro Studio $GITHUB_REF_NAME" --notes-file .github/release-notes.md

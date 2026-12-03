@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Faro Studio
+Comment=Canais dark do YouTube: ideias, moldes, produção automática, upload e painel
+Exec=faro-studio
+Icon=faro-studio
+Categories=AudioVideo;Video;
+Terminal=false

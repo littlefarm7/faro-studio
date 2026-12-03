@@ -595,6 +595,12 @@ $("#settings-form").addEventListener("submit", (e) => {
   });
 });
 
+$("#quit").addEventListener("click", async () => {
+  if (!confirm("Fechar o Faro Studio? Vídeos em produção param e continuam quando você abrir de novo.")) return;
+  await api("/api/quit", { method: "POST" }).catch(() => {});
+  document.body.innerHTML = `<main><div class="empty">O Faro Studio foi fechado. Pode fechar esta janela.</div></main>`;
+});
+
 const loaders = {
   ideias: loadIdeas,
   moldes: loadMolds,

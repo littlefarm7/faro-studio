@@ -40,6 +40,7 @@ nav a { color: var(--muted); text-decoration: none; padding: 8px 14px; border-ra
 nav a:hover { color: var(--text); }
 nav a.on { background: var(--panel-2); color: var(--text); }
 nav .gear { margin-left: auto; }
+nav #quit { padding: 6px 14px; border-radius: 999px; font-size: 14px; }
 
 main { max-width: 1240px; margin: 0 auto; padding: 32px 28px 80px; }
 .view { display: none; }

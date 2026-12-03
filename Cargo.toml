@@ -1,0 +1,42 @@
+[package]
+name = "faro-studio"
+version = "0.1.0"
+edition = "2021"
+description = "App para canais dark do YouTube: ideias, moldes, produção automática, upload e painel"
+license = "MIT"
+publish = false
+
+[dependencies]
+anyhow = "1"
+axum = "0.8"
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+dirs = "6"
+futures-util = "0.3"
+include_dir = "0.7"
+mime_guess = "2"
+open = "5"
+rand = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tokio = { version = "1", features = ["full"] }
+tokio-util = { version = "0.7", features = ["io"] }
+tower-http = { version = "0.6", features = ["fs"] }
+urlencoding = "2"
+
+# Windows: TLS do próprio sistema (schannel), sem compilador C.
+[target.'cfg(windows)'.dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "native-tls"] }
+tokio-tungstenite = { version = "0.26", features = ["native-tls"] }
+
+# Linux e macOS: rustls com certificados embutidos (roda em qualquer distro).
+[target.'cfg(not(windows))'.dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls-webpki-roots"] }
+tokio-tungstenite = { version = "0.26", features = ["rustls-tls-webpki-roots"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true
